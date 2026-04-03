@@ -1,0 +1,4 @@
+;;; System-local configuration for cl-creo2urdf
+;;; Copy this to ~/.config/common-lisp/source-registry.conf.d/ or equivalent
+
+(:tree "/path/to/cl-creo2urdf/")

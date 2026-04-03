@@ -1,0 +1,30 @@
+# Common Lisp source files
+*.fasl
+*.lib
+*.nb
+core
+*.core
+
+# Quicklisp
+quicklisp/
+
+# ASDF
+*.asdf-index.*
+
+# Editor
+*~
+\#*\#
+.*.swp
+*.swo
+
+# Logs
+*.log
+
+# Output
+output/
+*.urdf
+*.stl
+*.stp
+
+# Test artifacts
+iDynTreeErrors.txt

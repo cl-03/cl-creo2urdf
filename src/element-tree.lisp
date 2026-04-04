@@ -25,13 +25,17 @@
 ;;; ============================================================================
 
 (defstruct joint-info
-  "Information about a joint extracted from ElementTree."
+  "Information about a joint extracted from ElementTree.
+   Note: This is separate from the urdf-joint structure in joint.lisp."
   (datum-name "" :type string)
   (parent-link-name "" :type string)
   (child-link-name "" :type string)
   (type :none :type (member :none :revolute :prismatic :fixed :spherical))
   (limits (cons 0.0d0 360.0d0) :type (cons double-float double-float))
   (dynamics (cons 1.0d0 0.0d0) :type (cons double-float double-float)))
+
+;; Note: joint-info is also defined in joint.lisp - this is the ElementTree-specific version
+;; Kept separate to avoid circular dependencies
 
 ;;; ============================================================================
 ;;; Constraint type mapping
@@ -115,9 +119,10 @@
 
           t)
 
-      (error (e)
-        (print-to-message-window (format nil "ElementTree parsing error: ~A" e) :warn)
-        nil))))
+      (condition (c)
+        (declare (ignore c))
+        (print-to-message-window "ElementTree parsing error occurred" :warn)
+        nil)))
 
 (defun get-element-tree (feature)
   "Get the element tree from a feature.
@@ -269,7 +274,7 @@
       (extract-axis-data axis link-frame-name scale)
     (if success
         (values t direction mid-point)
-        (values nil (vector 0.0d0 0.0d0 0.0d0) (vector 0.0d0 0.0d0 0.0d0))))))
+        (values nil (vector 0.0d0 0.0d0 0.0d0) (vector 0.0d0 0.0d0 0.0d0)))))
 
 (defun list-model-axes (model-handle)
   "List all axes in a model.

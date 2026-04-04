@@ -1,15 +1,18 @@
-# Common Lisp source files
-*.fasl
+# Build artifacts
+build/
+dist/
+bin/
+obj/
+*.dll
+*.exe
 *.lib
-*.nb
-core
+*.obj
+
+# Common Lisp
+*.fasl
 *.core
-
-# Quicklisp
+core
 quicklisp/
-
-# ASDF
-*.asdf-index.*
 
 # Editor
 *~
@@ -20,7 +23,7 @@ quicklisp/
 # Logs
 *.log
 
-# Output
+# Output files (generated during use)
 output/
 *.urdf
 *.stl
@@ -28,3 +31,38 @@ output/
 
 # Test artifacts
 iDynTreeErrors.txt
+
+# .NET
+*.dll.config
+*.exe.config
+*.deps.json
+*.runtimeconfig.json
+
+# CMake
+CMakeCache.txt
+CMakeFiles/
+cmake_install.cmake
+Makefile
+*.sln
+*.vcxproj
+*.vcxproj.filters
+*.suo
+*.user
+
+# Ignore generated config (keep examples)
+config/*.yaml
+config/*.csv
+!config/example-config.yaml
+!config/example-joints.csv
+!config/2bars.yaml
+!config/2bars.csv
+
+# Doxygen
+docs/
+
+# Git hooks
+.git-hooks/
+
+# Examples (user-generated - templates are tracked)
+examples/*.lisp
+examples/*.bat

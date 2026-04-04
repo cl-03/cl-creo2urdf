@@ -1,0 +1,76 @@
+# Doxygen 配置文件
+
+# Project related configuration
+DOXYFILE_ENCODING      = UTF-8
+PROJECT_NAME           = "cl-creo2urdf Bridge"
+PROJECT_NUMBER         = 0.1.0
+PROJECT_BRIEF          = "C++ Bridge Layer for Creo to URDF Exporter"
+PROJECT_LOGO           =
+
+# Output related configuration
+OUTPUT_DIRECTORY       = docs
+CREATE_SUBDIRS         = NO
+OUTPUT_LANGUAGE        = English
+
+# Documentation generation
+GENERATE_HTML          = YES
+HTML_OUTPUT            = html
+GENERATE_LATEX         = NO
+GENERATE_RTF           = NO
+GENERATE_MAN           = NO
+GENERATE_DOCBOOK       = NO
+GENERATE_HTMLHELP      = NO
+
+# Source code parsing
+RECURSIVE              = YES
+EXCLUDE                = build docs
+EXCLUDE_SYMLINKS       = NO
+FILE_PATTERNS          = *.h *.cpp *.hpp
+EXAMPLE_PATH           =
+EXAMPLE_PATTERNS       =
+EXAMPLE_RECURSIVE      = NO
+
+# C++ specific configuration
+EXTRACT_ALL            = YES
+EXTRACT_PRIVATE        = NO
+EXTRACT_PRIV_VIRTUAL   = NO
+EXTRACT_STATIC         = YES
+EXTRACT_LOCAL_CLASSES  = YES
+EXTRACT_LOCAL_METHODS  = NO
+EXTRACT_ANON_NSPACES   = NO
+
+# Warning handling
+WARNINGS               = YES
+WARN_IF_UNDOCUMENTED   = YES
+WARN_IF_DOC_ERROR      = YES
+WARN_NO_PARAMDOC       = NO
+WARN_FORMAT            = "$file:$line: $text"
+
+# Input configuration
+INPUT                  = bridge/include bridge/src
+INPUT_ENCODING         = UTF-8
+FILE_SORT_GROUPS       = NO
+SORT_MEMBER_DOCS       = YES
+SORT_BRIEF_DOCS        = NO
+SORT_MEMBERS_CTORS_1ST = NO
+SORT_GROUP_NAMES       = NO
+SORT_BY_SCOPE_NAME     = NO
+
+# Tag files
+TAGFILES               =
+GENERATE_TAGFILE       =
+
+# Aliases
+ALIASES                =
+
+# Layout configuration
+LAYOUT_FILE            =
+
+# C# related (for installer documentation)
+OPTIMIZE_OUTPUT_C_SHARP = NO
+
+# Search configuration
+SEARCHENGINE           = NO
+
+# Version control
+USE_MDFILE_AS_MAINPAGE =

@@ -5,9 +5,13 @@
 
 (defpackage #:cl-creo2urdf/tests
   (:use #:common-lisp #:fiveam)
-  (:export #:suite))
+  (:export #:run-all-tests #:suite))
 
 (in-package #:cl-creo2urdf/tests)
 
-(def-suite suite
+(def-suite :cl-creo2urdf/tests
   :description "Test suite for cl-creo2urdf")
+
+(defun suite ()
+  "Return the test suite."
+  :cl-creo2urdf/tests)

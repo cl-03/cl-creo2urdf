@@ -94,7 +94,7 @@
 
         (setf (gethash (ft-sensor-info-sensor-name ft-sensor)
                        (sensorizer-ft-sensors sensorizer))
-              ft-sensor))))))
+              ft-sensor)))))
 
 (defun string-to-sensor-type (str)
   "Convert sensor type string to symbol."
@@ -122,7 +122,7 @@
         ;; Get transform from link frame to sensor frame
         (let ((link-frame-h-sensor
                (get-frame-transform frame-name link-info scale)))
-          (setf (sensor-info-transform sensor) link-frame-h-sensor)))))))
+          (setf (sensor-info-transform sensor) link-frame-h-sensor))))))
 
 (defun assign-transform-to-ft-sensor (sensorizer exported-frame-info-map link-info-map joint-info-map scale)
   "Assign transforms to FT sensors."
@@ -139,7 +139,7 @@
                        (identity-transform))  ; Default: sensor at parent link frame
                  (setf (ft-sensor-info-child-link-h-sensor ft-sensor)
                        (identity-transform)))))
-           (sensorizer-ft-sensors sensorizer))))
+           (sensorizer-ft-sensors sensorizer)))
 
 (defun get-frame-transform (frame-name link-info scale)
   "Get transform from link frame to additional frame."

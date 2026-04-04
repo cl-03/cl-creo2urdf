@@ -1,0 +1,4 @@
+c2uINFO %s
+c2uWARN %s
+c2uPROMPT %s
+c2uNONE %s

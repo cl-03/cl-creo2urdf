@@ -1,0 +1,24 @@
+<?xml version="1.0"?>
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro" name="test_robot">
+
+  <!-- Properties -->
+  <xacro:property name="base_link_mass" value="1.0"/>
+  <xacro:property name="base_link_ixx" value="0.0"/>
+  <xacro:property name="base_link_iyy" value="0.0"/>
+  <xacro:property name="base_link_izz" value="0.0"/>
+
+  <!-- Materials -->
+
+  <!-- Links -->
+<link name="base_link">
+  <inertial>
+    <mass value="${base_link_mass}"/>
+    <origin xyz="0.0 0.0 0.0"/>
+    <inertia ixx="${base_link_ixx}" ixy="0" ixz="0"
+             iyy="${base_link_iyy}" iyz="0"
+             izz="${base_link_izz}"/>
+  </inertial>
+</link>
+
+  <!-- Joints -->
+</robot>

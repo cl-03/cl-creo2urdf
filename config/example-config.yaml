@@ -1,0 +1,256 @@
+# cl-creo2urdf 配置示例文件
+#
+# 本文件包含所有可用配置选项的完整示例
+# 复制此文件并根据您的机器人进行修改
+#
+# 使用方法:
+#   1. 复制此文件为 config.yaml
+#   2. 根据您的 Creo 装配体修改配置
+#   3. 创建对应的 joints.csv 文件
+#   4. 在 Creo 中运行导出
+
+# ==============================================================================
+# 基本设置
+# ==============================================================================
+
+# URDF 中的机器人名称
+robotName: "my_robot_arm"
+
+# Creo 名称到 URDF 名称的重命名映射
+# 左侧：Creo 中的零件/组件名称
+# 右侧：URDF 中使用的名称（建议使用小写和下划线）
+rename:
+  BASE_PLATE: base_link
+  LOWER_ARM: link_1
+  UPPER_ARM: link_2
+  WRIST_ASSY: wrist_link
+  TOOL_FLANGE: tool_link
+  GRIPPER_LEFT: gripper_left
+  GRIPPER_RIGHT: gripper_right
+
+# 根链接名称（可选，如不指定则自动检测）
+root: "base_link"
+
+# 根链接的全局原点和姿态偏移
+# originXYZ: [X, Y, Z] 位置偏移（米）
+# originRPY: [Roll, Pitch, Yaw] 姿态偏移（弧度）
+originXYZ: [0.0, 0.0, 0.0]
+originRPY: [0.0, 0.0, 0.0]
+
+# ==============================================================================
+# 网格导出设置
+# ==============================================================================
+
+# 是否导出网格文件
+exportMeshes: true
+
+# 网格格式选项:
+#   - "stl_binary" : 二进制 STL（推荐，文件小）
+#   - "stl_ascii"  : ASCII STL（文件大，可用于调试）
+#   - "step"       : STEP 格式（用于 CAD 交换）
+meshFormat: "stl_binary"
+
+# 网格质量（1-10，数值越高质量越好，文件越大）
+meshQuality: 5
+
+# 比例因子，用于单位转换
+# Creo 通常使用毫米，URDF 使用米
+# [X 比例，Y 比例，Z 比例]
+scale: [0.001, 0.001, 0.001]
+
+# ==============================================================================
+# 质量和惯量设置
+# ==============================================================================
+
+# 手动分配的质量（千克）
+# 如果指定，将覆盖从 Creo 自动计算的质量
+# 格式：link_name: mass_kg
+assignedMasses:
+  base_link: 10.0
+  link_1: 5.0
+  link_2: 3.0
+  wrist_link: 1.5
+  tool_link: 0.5
+  gripper_left: 0.3
+  gripper_right: 0.3
+
+# 手动分配的惯量张量（kg*m^2）
+# 如果指定，将覆盖从 Creo 自动计算的惯量
+# 格式:
+#   - linkName: 链接名称
+#     xx, yy, zz: 主惯性矩
+#     xy, xz, yz: 惯性积（可选，默认为 0）
+assignedInertias:
+  - linkName: base_link
+    xx: 0.5
+    yy: 0.5
+    zz: 0.3
+  - linkName: link_1
+    xx: 0.1
+    yy: 0.05
+    zz: 0.08
+  - linkName: link_2
+    xx: 0.08
+    yy: 0.04
+    zz: 0.06
+  - linkName: wrist_link
+    xx: 0.02
+    yy: 0.02
+    zz: 0.01
+
+# ==============================================================================
+# 碰撞几何体设置（可选）
+# ==============================================================================
+
+# 为链接分配简化的碰撞几何体
+# 可用于提高物理仿真性能
+assignedCollisionGeometry:
+  base_link:
+    shape: box
+    size: [0.3, 0.3, 0.1]
+    origin: [0, 0, 0, 0, 0, 0]  # [x, y, z, roll, pitch, yaw]
+
+  link_1:
+    shape: cylinder
+    radius: 0.1
+    length: 0.5
+    origin: [0, 0, 0.25, 0, 0, 0]
+
+  link_2:
+    shape: cylinder
+    radius: 0.08
+    length: 0.4
+    origin: [0, 0, 0.2, 0, 0, 0]
+
+# ==============================================================================
+# 导出额外坐标系
+# ==============================================================================
+
+# 导出额外的坐标系（如工具坐标系、传感器安装坐标系等）
+exportedFrames:
+  - frameName: SCSYS_TOOL           # Creo 中的坐标系名称
+    frameReferenceLink: tool_link   # 参考链接
+    exportedFrameName: tool_frame   # URDF 中的名称
+
+  - frameName: SCSYS_BASE
+    frameReferenceLink: base_link
+    exportedFrameName: base_frame
+
+  - frameName: SCSYS_IMU_MOUNT
+    frameReferenceLink: link_1
+    exportedFrameName: imu_frame
+
+# ==============================================================================
+# 传感器配置
+# ==============================================================================
+
+# 通用传感器配置（iDynTree 格式）
+sensors:
+  # IMU 传感器
+  - linkName: base_link
+    frameName: SCSYS_IMU
+    sensorName: imu_sensor
+    sensorType: accelerometer     # 类型：accelerometer, gyroscope, camera, depth, ray
+    updateRate: 100.0             # 更新率（Hz）
+
+  # 相机传感器
+  - linkName: tool_link
+    frameName: SCSYS_CAMERA
+    sensorName: camera_head
+    sensorType: camera
+    updateRate: 30.0
+
+  # 深度相机
+  - linkName: wrist_link
+    frameName: SCSYS_DEPTH_CAM
+    sensorName: depth_sensor
+    sensorType: depth
+    updateRate: 30.0
+
+# 力/力矩传感器配置（Gazebo 格式）
+forceTorqueSensors:
+  - jointName: joint1             # 关节名称
+    linkName: link_1              # 链接名称
+    frameName: SCSYS_FT1          # Creo 中的坐标系
+    sensorName: ft_sensor_1       # 传感器名称
+    directionChildToParent: true  # 力的方向
+    frame: "sensor"               # 参考坐标系：sensor, child, parent
+
+  - jointName: joint2
+    linkName: link_2
+    frameName: SCSYS_FT2
+    sensorName: ft_sensor_2
+    directionChildToParent: true
+
+# ==============================================================================
+# 高级设置
+# ==============================================================================
+
+# 是否将警告视为错误（true=遇到警告时停止）
+warningsAreFatal: false
+
+# URDF 输出数值精度（小数位数）
+urdfNumericalPrecision: 8
+
+# 网格文件名格式（printf 风格）
+# %s 会被替换为链接名称
+filenameFormat: "%s"
+
+# 是否强制使用小写名称
+forceLowercase: false
+
+# 从名称中删除的字符串（用于清理 Creo 命名前缀/后缀）
+stringToRemove: ""
+
+# 是否导出所有用户添加的特征
+exportAllUseradded: false
+
+# 颜色配置（可选）
+assignedColors:
+  base_link: [0.8, 0.8, 0.8, 1.0]   # RGBA [0-1]
+  link_1: [0.2, 0.6, 0.8, 1.0]
+  link_2: [0.2, 0.6, 0.8, 1.0]
+  wrist_link: [0.5, 0.5, 0.5, 1.0]
+
+# ==============================================================================
+# 自定义 XML 块
+# ==============================================================================
+
+# 直接插入到 URDF 中的自定义 XML
+# 用于添加 Gazebo 插件、传输矩阵等
+xmlBlobs:
+  # Gazebo ROS 控制插件
+  - '<gazebo>
+       <plugin name="gazebo_ros_control" filename="libgazebo_ros_control.so">
+         <robotNamespace>/robot_arm</robotNamespace>
+         <robotSimType>gazebo_ros_control/DefaultRobotHWSim</robotSimType>
+       </plugin>
+     </gazebo>'
+
+  # Gazebo 平面插件
+  - '<gazebo reference="base_link">
+       <material>Gazebo/Grey</material>
+       <mu1>1.0</mu1>
+       <mu2>1.0</mu2>
+     </gazebo>'
+
+  # URDF 传输矩阵
+  - '<transmission name="tran1">
+       <type>transmission_interface/SimpleTransmission</type>
+       <joint name="joint1">
+         <hardwareInterface>hardware_interface/EffortJointInterface</hardwareInterface>
+       </joint>
+       <actuator name="motor1">
+         <hardwareInterface>hardware_interface/EffortJointInterface</hardwareInterface>
+         <mechanicalReduction>1</mechanicalReduction>
+       </actuator>
+     </transmission>'
+
+# ==============================================================================
+# 包含文件（可选）
+# ==============================================================================
+
+# 可以包含其他配置文件
+# includes:
+#   - common_settings.yaml
+#   - robot_specific.yaml

@@ -18,7 +18,9 @@
   (mesh-format "stl_binary" :type string)
   (export-meshes t :type boolean)
   (warnings-are-fatal t :type boolean)
-  (numerical-precision 8 :type integer))
+  (numerical-precision 8 :type integer)
+  (export-xacro nil :type boolean)  ; Improvement #6: Xacro support
+  (xacro-use-properties t :type boolean))
 
 ;;; ============================================================================
 ;;; Main entry points
@@ -88,6 +90,15 @@
                            assigned-inertias
                            assigned-collisions)
 
+    ;; Validate inertias before creating URDF links (Improvement #2)
+    (let ((assigned-masses-hash (make-hash-table :test 'equal)))
+      ;; Convert assigned-masses list to hash table
+      (when (export-config-assigned-masses config)
+        (maphash (lambda (k v)
+                   (setf (gethash k assigned-masses-hash) v))
+                 (export-config-assigned-masses config)))
+      (validate-all-inertias link-info-map assigned-inertias assigned-masses-hash))
+
     ;; Create URDF links from link info
     (maphash (lambda (name link-info)
                (let ((link (create-link-from-info link-info
@@ -130,7 +141,18 @@
     ;; Write URDF to file
     (let ((urdf-file (merge-pathnames output-path "model.urdf")))
       (write-urdf-to-file urdf-model urdf-file
-                          :precision (export-config-urdf-numerical-precision config)))
+                          :precision (export-config-urdf-numerical-precision config))
+
+      ;; Validate URDF file (Improvement #4)
+      (when (validate-urdf-file urdf-file)
+        (print-to-message-window "URDF validation passed." :info)))
+
+    ;; Export Xacro if requested (Improvement #6)
+    (when (export-options-export-xacro config)
+      (let ((xacro-file (merge-pathnames output-path "model.xacro")))
+        (export-to-xacro urdf-model xacro-file
+                         :precision (export-config-urdf-numerical-precision config)
+                         :use-properties (export-options-xacro-use-properties config))))
 
     (print-to-message-window "Export completed successfully!")))
 
@@ -147,7 +169,7 @@
         ;; Skip skeleton models
         (when (model-is-skeleton comp-model)
           (print-to-message-window (format nil "Skipping skeleton: ~A" comp-name) :info)
-          (return-from loop))
+          (loop-finish))
 
         ;; Process sub-assemblies recursively
         (if (eq comp-type :assembly)
@@ -175,7 +197,42 @@
                                  :root-asm-h-link-frame transform
                                  :link-frame-name link-frame)))
 
-                (setf (gethash comp-name link-info-map) link-info)))))))))
+                (setf (gethash comp-name link-info-map) link-info))))))))
+
+(defun export-part-mesh (model-handle mesh-name output-path config)
+  "Export mesh for a part and return visual geometry."
+  (let* ((export-meshes (export-config-export-meshes config))
+         (mesh-format (export-config-mesh-format config))
+         (mesh-quality (export-config-mesh-quality config))
+         (string-to-remove (export-config-mesh-string-to-remove config))
+         (force-lowercase (export-config-mesh-force-lowercase config))
+         (filename-format (export-config-mesh-filename-format config))
+         (scale (export-config-scale config)))
+
+    ;; Create export options
+    (let ((options (make-mesh-export-options
+                    :format mesh-format
+                    :quality mesh-quality
+                    :string-to-remove string-to-remove
+                    :force-lowercase force-lowercase
+                    :filename-format filename-format
+                    :scale scale)))
+
+      ;; Export mesh if enabled
+      (when export-meshes
+        (handler-case
+            (let ((mesh-path (export-mesh model-handle mesh-name output-path options)))
+              ;; Create visual geometry from exported mesh
+              (make-visual-geometry
+               :mesh (make-mesh-geometry
+                      :filename (namestring mesh-path)
+                      :scale scale)
+               :origin (identity-transform)
+               :material (get-default-material)))
+          (error (e)
+            (print-to-message-window (format nil "Failed to export mesh for ~A: ~A"
+                                             mesh-name e) :warn)
+            nil))))))
 
 (defun list-assembly-components (assembly)
   "List components in an assembly.
@@ -212,6 +269,107 @@
    Placeholder for actual Creo Toolkit call."
   (declare (ignore model))
   nil)
+
+;;; ============================================================================
+;;; URDF Validation (Improvement #4)
+;;; ============================================================================
+
+(defun validate-urdf-file (urdf-path)
+  "Validate a URDF file using external check_urdf tool or internal validation.
+
+   Returns T if valid, NIL if invalid or validation tool not available.
+
+   This is Improvement #4 from the verification report."
+  (handler-case
+      (progn
+        ;; Try to use ROS check_urdf tool if available
+        #+unix
+        (let ((exit-code (uiop:run-program `("check_urdf" ,(namestring urdf-path))
+                                           :ignore-error-status t)))
+          (if (zerop exit-code)
+              (progn
+                (print-to-message-window "ROS check_urdf validation: PASSED" :info)
+                t)
+              (progn
+                (print-to-message-window "ROS check_urdf validation: FAILED" :warn)
+                nil)))
+
+        ;; On Windows, try to find check_urdf in PATH
+        #+win32
+        (let ((exit-code (uiop:run-program `("check_urdf" ,(namestring urdf-path))
+                                           :ignore-error-status t)))
+          (if (zerop exit-code)
+              (progn
+                (print-to-message-window "ROS check_urdf validation: PASSED" :info)
+                t)
+              (progn
+                (print-to-message-window "ROS check_urdf validation: FAILED (tool may not be in PATH)" :warn)
+                nil)))
+
+        ;; Fallback: basic internal validation
+        (validate-urdf-basic urdf-path))
+
+    (error (e)
+      (print-to-message-window (format nil "URDF validation error: ~A" e) :warn)
+      ;; Fall back to basic validation
+      (validate-urdf-basic urdf-path))))
+
+(defun validate-urdf-basic (urdf-path)
+  "Perform basic URDF validation without external tools.
+
+   Checks:
+   1. File exists and is readable
+   2. File contains XML declaration
+   3. File contains <robot> root element
+   4. File contains at least one <link> element
+   5. File contains at least one <joint> element (for multi-link robots)"
+  (let ((errors nil)
+        (warnings nil))
+
+    ;; Check file exists
+    (unless (probe-file urdf-path)
+      (push (format nil "URDF file does not exist: ~A" urdf-path) errors)
+      (return-from validate-urdf-basic nil))
+
+    ;; Read and validate content
+    (with-open-file (in urdf-path :direction :input)
+      (let ((content (make-string (file-length in) :element-type 'character)))
+        (read-sequence content in)
+
+        ;; Check XML declaration
+        (unless (search "<?xml" content :test #'char-equal)
+          (push "Missing XML declaration" errors))
+
+        ;; Check robot element
+        (unless (search "<robot" content :test #'char-equal)
+          (push "Missing <robot> root element" errors))
+
+        ;; Check for at least one link
+        (unless (search "<link" content :test #'char-equal)
+          (push "No <link> elements found" errors))
+
+        ;; Check for inertia elements (warning)
+        (unless (search "<inertia" content :test #'char-equal)
+          (push "No <inertia> elements found - links may have no mass properties" warnings))
+
+        ;; Check for joint (warning for single-link robots)
+        (unless (search "<joint" content :test #'char-equal)
+          (push "No <joint> elements found - this may be a single-link robot" warnings))))
+
+    ;; Report results
+    (when errors
+      (print-to-message-window "===== URDF Basic Validation Errors =====" :warn)
+      (dolist (err errors)
+        (print-to-message-window err :warn))
+      (return-from validate-urdf-basic nil))
+
+    (when warnings
+      (print-to-message-window "===== URDF Basic Validation Warnings =====" :warn)
+      (dolist (warn warnings)
+        (print-to-message-window warn :warn)))
+
+    (print-to-message-window "URDF basic validation: PASSED" :info)
+    t))
 
 ;;; ============================================================================
 ;;; Batch mode

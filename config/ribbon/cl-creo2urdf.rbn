@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ribbon_definition>
+    <tab id="cl_creo2urdf_tab" label="cl-creo2urdf">
+        <group id="cl_creo2urdf_group" label="URDF Export">
+            <button id="cl_creo2urdf_export"
+                    label="Export URDF"
+                    command="Creo2UrDF"
+                    help="Export current assembly to URDF format"
+                    image="urdf_export.png"/>
+            <button id="cl_creo2urdf_settings"
+                    label="Settings"
+                    command="Creo2UrDFSettings"
+                    help="Configure URDF export settings"
+                    image="settings.png"/>
+        </group>
+    </tab>
+</ribbon_definition>

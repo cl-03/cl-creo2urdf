@@ -1,0 +1,4 @@
+joint_name,joint_type,min_limit,max_limit,effort,velocity
+joint1,revolute,-3.14159,3.14159,100,10
+joint2,revolute,-1.5708,1.5708,50,5
+joint3,prismatic,0,0.5,200,2

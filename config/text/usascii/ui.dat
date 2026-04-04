@@ -1,0 +1,66 @@
+!cl-creo2urdf Text UI File
+
+BEGIN_VERSION_BLOCK
+VERSION {1}
+END_VERSION_BLOCK
+
+BEGIN_MESSAGE_GROUP
+MESSAGE_GROUP_NAME "cl-creo2urdf"
+MGS_DESC "Messages for cl-creo2urdf plugin"
+
+BEGIN_MESSAGE
+MSG_NAME "c2uINFO"
+MSG_ID 1
+MSG_TEXT "%s"
+END_MESSAGE
+
+BEGIN_MESSAGE
+MSG_NAME "c2uWARN"
+MSG_ID 2
+MSG_TEXT "%s"
+END_MESSAGE
+
+BEGIN_MESSAGE
+MSG_NAME "c2uPROMPT"
+MSG_ID 3
+MSG_TEXT "%s"
+END_MESSAGE
+
+BEGIN_MESSAGE
+MSG_NAME "c2uNONE"
+MSG_ID 4
+MSG_TEXT "%s"
+END_MESSAGE
+
+END_MESSAGE_GROUP
+
+BEGIN_UI_GROUP
+UI_GROUP_NAME "cl_creo2urdf_ui"
+UI_DESC "UI strings for cl-creo2urdf"
+
+BEGIN_UI_STRING
+UI_NAME "cl-creo2urdf"
+UI_TEXT "cl-creo2urdf"
+END_UI_STRING
+
+BEGIN_UI_STRING
+UI_NAME "cl_creo2urdf_run"
+UI_TEXT "Export URDF"
+END_UI_STRING
+
+BEGIN_UI_STRING
+UI_NAME "cl_creo2urdf_run_desc"
+UI_TEXT "Export current assembly to URDF format"
+END_UI_STRING
+
+BEGIN_UI_STRING
+UI_NAME "cl_creo2urdf_export"
+UI_TEXT "Export URDF"
+END_UI_STRING
+
+BEGIN_UI_STRING
+UI_NAME "cl_creo2urdf_settings"
+UI_TEXT "Settings"
+END_UI_STRING
+
+END_UI_GROUP

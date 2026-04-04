@@ -9,15 +9,6 @@
 ;;; Minimal YAML parser
 ;;; ============================================================================
 
-;; This is a minimal YAML parser for common cases
-;; For full YAML support, consider using cl-yaml via Quicklisp
-
-(defclass yaml-parser ()
-  ((current-indent :initform 0 :accessor current-indent)
-   (current-key :initform nil :accessor current-key)
-   (result :initform (make-hash-table :test 'equal) :accessor yaml-result))
-  (:documentation "Simple YAML parser for creo2urdf configuration files"))
-
 (defun parse-yaml-file (file-path)
   "Parse a YAML configuration file.
    Returns a nested hash table structure."
@@ -26,70 +17,63 @@
            :message (format nil "File not found: ~A" file-path)
            :file-path file-path))
 
-  (let ((result (make-hash-table :test 'equal))
-        (stack (list (cons "" result)))  ; Stack of (indent . hash-table)
-        (current-list nil)
-        (in-list nil))
-
-    (with-open-file (stream file-path :direction :input)
-      (loop for line = (read-line stream nil nil)
-            while line
-            do (progn
-                 ;; Skip empty lines and comments
-                 (when (or (string= line "")
-                           (char= (char line 0) #\#))
-                   (return-from loop))
-
-                 ;; Calculate indentation
-                 (let* ((trimmed (string-left-trim '(#\Space #\Tab) line))
-                        (indent (- (length line) (length trimmed))))
-
-                   ;; Handle list items
-                   (if (and (>= (length trimmed) 2)
-                            (char= (char trimmed 0) #\-)
-                            (char= (char trimmed 1) #\Space))
-                       ;; List item
-                       (let ((item-content (subseq trimmed 2)))
-                         (unless in-list
-                           (setf in-list t)
-                           (setf current-list nil))
-                         (push item-content current-list))
-
-                       ;; Key-value or nested structure
-                       (progn
-                         (when in-list
-                           ;; Save accumulated list
-                           (let ((parent (cdr (car stack))))
-                             (setf (gethash (car (last-stack-key stack)) parent)
-                                   (nreverse current-list)))
-                           (setf in-list nil))
-
-                         ;; Parse key: value
-                         (multiple-value-bind (key value)
-                             (parse-yaml-key-value trimmed)
-                           (when key
-                             (let ((parent (cdr (car stack))))
-                               (if (and value (not (string= value "")))
-                                   ;; Simple key: value
-                                   (setf (gethash key parent)
-                                         (parse-yaml-value value))
-                                   ;; Nested structure - push to stack
-                                   (let ((new-hash (make-hash-table :test 'equal)))
-                                     (setf (gethash key parent) new-hash)
-                                     (push (cons indent new-hash) stack))))))))))))
-
-      ;; Handle any remaining list
-      (when in-list
-        (let ((parent (cdr (car stack))))
-          (setf (gethash (car (last-stack-key stack)) parent)
-                (nreverse current-list)))))
-
-    result))
+  (let ((result (make-hash-table :test 'equal)))
+    (let ((stack (list (cons "" result)))
+          (current-list nil)
+          (in-list nil))
+      (with-open-file (stream file-path :direction :input)
+        (loop for line = (read-line stream nil nil)
+              while line
+              do
+              ;; Skip empty lines and comments
+              (when (or (string= line "")
+                        (string= (subseq line 0 1) "#"))
+                (loop-finish))
+              ;; Calculate indentation
+              (let* ((trimmed (string-left-trim '(#\Space #\Tab) line))
+                     (indent (- (length line) (length trimmed))))
+                ;; Handle list items
+                (if (and (>= (length trimmed) 2)
+                         (char= (char trimmed 0) #\-)
+                         (char= (char trimmed 1) #\Space))
+                    ;; List item
+                    (let ((item-content (subseq trimmed 2)))
+                      (unless in-list
+                        (setf in-list t)
+                        (setf current-list nil))
+                      (push item-content current-list))
+                  ;; Key-value or nested structure
+                  (progn
+                    (when in-list
+                      ;; Save accumulated list
+                      (let ((parent (cdr (car stack))))
+                        (setf (gethash (car (last-stack-key stack)) parent)
+                              (nreverse current-list)))
+                      (setf in-list nil))
+                    ;; Parse key: value
+                    (multiple-value-bind (key value)
+                        (parse-yaml-key-value trimmed)
+                      (when key
+                        (let ((parent (cdr (car stack))))
+                          (if (and value (not (string= value "")))
+                              ;; Simple key: value
+                              (setf (gethash key parent)
+                                    (parse-yaml-value value))
+                            ;; Nested structure - push to stack
+                            (let ((new-hash (make-hash-table :test 'equal)))
+                              (setf (gethash key parent) new-hash)
+                              (push (cons indent new-hash) stack))))))))))
+        ;; Handle any remaining list
+        (when in-list
+          (let ((parent (cdr (car stack))))
+            (setf (gethash (car (last-stack-key stack)) parent)
+                  (nreverse current-list)))))
+      result)))
 
 (defun parse-yaml-key-value (line)
   "Parse a YAML line into key and value.
    Returns (values key value)."
-  (let ((colon-pos (position #\# line :test (lambda (c) (char= c #\:)))))
+  (let ((colon-pos (position #\: line :test #'char=)))
     (if colon-pos
         (let* ((key (string-trim '(#\Space #\Tab) (subseq line 0 colon-pos)))
                (value-str (subseq line (1+ colon-pos)))
@@ -143,21 +127,17 @@
               (parse-yaml-value (string-trim '(#\Space #\Tab) item)))
             items)))
 
-(defun split-string (str delimiter)
-  "Split a string by a delimiter character."
-  (loop for i = 0 then (1+ j)
-        as j = (position delimiter str :start i)
-        collect (subseq str i j)
-        while j))
+;;; ============================================================================
+;;; CSV parser
+;;; ============================================================================
 
 (defun last-stack-key (stack)
   "Get the last key added to the stack top."
   (let ((hash (cdr (car stack))))
-    (car (last (hash-table-keys hash)))))
-
-;;; ============================================================================
-;;; CSV parser
-;;; ============================================================================
+    (when (and hash (typep hash 'hash-table))
+      (let ((keys (hash-table-keys hash)))
+        (when keys
+          (car (last keys)))))))
 
 (defun parse-csv-file (file-path)
   "Parse a CSV file into a hash table.
@@ -175,21 +155,21 @@
       (loop for line = (read-line stream nil nil)
             while line
             for first-line-p = t then nil
-            do (progn
-                 (let ((fields (parse-csv-line line)))
-                   (if first-line-p
-                       ;; First line: headers
-                       (setf headers fields)
-                       ;; Data line: create plist
-                       (let* ((joint-name (first fields))
-                              (values (rest fields))
-                              (plist nil))
-                         ;; Create plist from headers and values
-                         (loop for header in (rest headers)
-                               for value in values
-                               do (push value plist)
-                                  (push (string-to-keyword header) plist))
-                         (setf (gethash joint-name result) plist)))))))
+            do
+            (let ((fields (parse-csv-line line)))
+              (if first-line-p
+                  ;; First line: headers
+                  (setf headers fields)
+                ;; Data line: create plist
+                (let* ((joint-name (first fields))
+                       (values (rest fields))
+                       (plist nil))
+                  ;; Create plist from headers and values
+                  (loop for header in (rest headers)
+                        for value in values
+                        do (push value plist)
+                           (push (string-to-keyword header) plist))
+                  (setf (gethash joint-name result) plist))))))
 
     result))
 
@@ -246,6 +226,9 @@
   (mesh-format "stl_binary" :type string)
   (export-meshes t :type boolean)
   (mesh-quality 3 :type integer)
+  (mesh-string-to-remove "" :type string)
+  (mesh-force-lowercase nil :type boolean)
+  (mesh-filename-format "%s" :type string)
   (assigned-masses (make-hash-table :test 'equal) :type hash-table)
   (assigned-inertias (make-hash-table :test 'equal) :type hash-table)
   (sensors nil :type list)
@@ -334,7 +317,7 @@
                 (setf (gethash link-name (export-config-assigned-inertias config))
                       (vector xx yy zz)))))))))
 
-  config))
+  config)
 
 ;;; ============================================================================
 ;;; Helper functions
@@ -344,12 +327,3 @@
   "Get renamed element name from config."
   (let ((rename-map (export-config-rename-map config)))
     (or (gethash original-name rename-map) original-name)))
-
-(defun hash-table-keys (hash-table)
-  "Get all keys from a hash table as a list."
-  (let ((keys nil))
-    (maphash (lambda (key value)
-               (declare (ignore value))
-               (push key keys))
-             hash-table)
-    (nreverse keys)))

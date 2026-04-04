@@ -1,0 +1,29 @@
+{
+  "version": 0.0.0,
+  "cmakeMinimumRequired": {
+    "major": 3,
+    "minor": 15,
+    "patch": 0
+  },
+  "configurePresets": [
+    {
+      "name": "windows-creo12",
+      "displayName": "Windows Creo 12.4",
+      "description": "Build for Creo 12.4.0.0 on Windows",
+      "generator": "Visual Studio 17 2022",
+      "architecture": "x64",
+      "binaryDir": "${sourceDir}/build",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "CREO_TOOLKIT_PATH": "D:/Program Files/PTC/Creo 12.4.0.0/Common Files"
+      }
+    }
+  ],
+  "buildPresets": [
+    {
+      "name": "release",
+      "configurePreset": "windows-creo12",
+      "configuration": "Release"
+    }
+  ]
+}

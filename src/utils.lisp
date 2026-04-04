@@ -57,6 +57,29 @@
 (defparameter +joint-type-fixed+ :fixed)
 
 ;;; ============================================================================
+;;; Creo constraint type constants
+;;; ============================================================================
+;;; These constants map to Creo Toolkit ProAsmcompSetType values.
+;;; Reference: Creo TOOLKIT API - ProAsmcompSetType enumeration
+
+(defconstant +creo-constraint-pin+ 21
+  "Creo Pin constraint (rotation around axis) - maps to URDF revolute joint.")
+(defconstant +creo-constraint-slider+ 12
+  "Creo Slider constraint (translation along axis) - maps to URDF prismatic joint.")
+(defconstant +creo-constraint-ball+ 14
+  "Creo Ball constraint (spherical joint) - expands to 3 URDF revolute joints.")
+(defconstant +creo-constraint-fixed+ 5
+  "Creo Fixed constraint - maps to URDF fixed joint.")
+(defconstant +creo-constraint-weld+ 16
+  "Creo Weld constraint - maps to URDF fixed joint.")
+(defconstant +creo-constraint-cylinder+ 13
+  "Creo Cylinder constraint (rotation + translation) - maps to URDF continuous joint.")
+(defconstant +creo-constraint-planar+ 6
+  "Creo Planar constraint - not directly supported in URDF.")
+(defconstant +creo-constraint-point-line+ 17
+  "Creo Point on Line constraint - not directly supported in URDF.")
+
+;;; ============================================================================
 ;;; Shape types for collision geometry
 ;;; ============================================================================
 
@@ -115,9 +138,9 @@
   "Clamp VALUE between MIN-VAL and MAX-VAL."
   (max min-val (min max-val value)))
 
-(defun lerp (a b t)
-  "Linear interpolation between A and B by factor T."
-  (+ a (* t (- b a))))
+(defun lerp (a b factor)
+  "Linear interpolation between A and B by factor FACTOR."
+  (+ a (* factor (- b a))))
 
 (defun near-zero? (value &optional (epsilon +epsilon+))
   "Check if VALUE is close to zero within EPSILON."
@@ -194,7 +217,7 @@
 (defun ensure-directory (path)
   "Ensure a directory exists, creating it if necessary."
   (unless (directory-exists-p path)
-    (uiop:ensure-directories-exist path)))
+    (uiop:ensure-all-directories-exist path)))
 
 ;;; ============================================================================
 ;;; Error conditions
@@ -223,3 +246,94 @@
              (format stream "Configuration error: ~A~@[ in file: ~A~]"
                      (error-message condition)
                      (error-file-path condition)))))
+
+;;; ============================================================================
+;;; Additional utility stubs
+;;; ============================================================================
+
+;; String utilities (must be defined before use)
+(defun substitute-string (str old new)
+  "Replace all occurrences of OLD with NEW in STR."
+  (let ((start 0)
+        (result ""))
+    (loop
+      (let ((pos (search old str :start2 start)))
+        (if pos
+            (progn
+              (setf result (concatenate 'string result
+                                        (subseq str start pos)
+                                        new))
+              (setf start (+ pos (length old))))
+            (return (concatenate 'string result (subseq str start))))))))
+
+;; XML escape utility
+(defun xml-escape (str)
+  "Escape special XML characters in a string."
+  (if (null str)
+      ""
+      (let ((s (if (stringp str) str (princ-to-string str))))
+        (setf s (substitute-string s "&" "&amp;"))
+        (setf s (substitute-string s "<" "&lt;"))
+        (setf s (substitute-string s ">" "&gt;"))
+        (setf s (substitute-string s "\"" "&quot;"))
+        (setf s (substitute-string s "'" "&apos;"))
+        s)))
+
+;; Format double for output
+(defun format-double (value &optional (precision 8))
+  "Format a double-float value with specified precision."
+  (if value
+      (format nil (format nil "~~,~AF" precision) (float value 1.0d0))
+      "0.0"))
+
+;; Copy array utility
+(defun copy-array (src)
+  "Create a copy of an array."
+  (let ((dst (make-array (array-dimensions src)
+                         :element-type (array-element-type src)
+                         :initial-element 0)))
+    (replace dst src)
+    dst))
+
+;; Split string utility
+(defun split-string (str &optional (delimiter #\,))
+  "Split a string by a delimiter character."
+  (loop for i = 0 then (1+ j)
+        as j = (position delimiter str :start i)
+        collect (subseq str i j)
+        while j))
+
+;; String replace utility
+(defun string-replace (str old new)
+  "Replace all occurrences of OLD with NEW in STR."
+  (substitute-string str old new))
+
+;; Hash table keys utility
+(defun hash-table-keys (hash-table)
+  "Get all keys from a hash table as a list."
+  (let ((keys nil))
+    (maphash (lambda (key value)
+               (declare (ignore value))
+               (push key keys))
+             hash-table)
+    (nreverse keys)))
+
+;; Last stack key helper for YAML parsing
+(defun last-stack-key (stack)
+  "Get the last key added to the stack top."
+  (let ((hash (cdr (car stack))))
+    (when (and hash (typep hash 'hash-table))
+      (let ((keys (hash-table-keys hash)))
+        (when keys
+          (car (last keys)))))))
+
+;; Thread-first macro (->)
+(defmacro -> (x &rest forms)
+  "Thread-first macro: threads X through the forms."
+  (if (null forms)
+      x
+      (let ((form (first forms))
+            (threaded-form `(-> ,x ,@ (rest forms))))
+        (if (listp form)
+            `(,(first form) ,x ,@(rest form))
+            `(,(first form) ,x)))))

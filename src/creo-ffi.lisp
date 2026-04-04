@@ -1,9 +1,496 @@
-;;; src/creo-ffi.lisp -- CFFI bindings for Creo Toolkit API
+;;; src/creo-ffi.lisp -- CFFI bindings for Creo Bridge C API
 
 ;;; Copyright (C) 2024  Author
 ;;; Licensed under BSD-3-Clause
 
 (in-package #:cl-creo2urdf)
+
+;;; ============================================================================
+;;; Load Creo Bridge library
+;;; ============================================================================
+
+(define-foreign-library creo-bridge
+  (:windows (:default "creo_bridge"))
+  (t (:default "libcreo_bridge")))
+
+(defvar *bridge-loaded* nil
+  "Whether the Creo bridge library has been loaded.")
+
+(defvar *creo-install-path* nil
+  "Path to Creo installation directory.")
+
+;; Store library search paths (used on Windows)
+(defvar *creo-library-paths* nil
+  "List of paths to search for Creo libraries.")
+
+(defun load-creo-bridge (&optional (path *creo-install-path*))
+  "Load the Creo Bridge library."
+  (unless *bridge-loaded*
+    (when path
+      (pushnew path *creo-library-paths* :test #'string=)
+      ;; Add to Windows PATH environment variable for DLL loading
+      #+windows
+      (let* ((current-path (or (sb-ext:posix-getenv "PATH") ""))
+             (new-path (if (find path current-path :test #'char-equal)
+                           current-path
+                           (concatenate 'string path ";" current-path))))
+        (setf (sb-ext:posix-getenv "PATH") new-path)))
+    (handler-case
+        (progn
+          (use-foreign-library creo-bridge)
+          (setf *bridge-loaded* t)
+          (print-to-message-window "Creo Bridge library loaded successfully"))
+      (error (e)
+        (print-to-message-window (format nil "Failed to load Creo Bridge: ~A" e) :warn)
+        nil))))
+
+(defun unload-creo-bridge ()
+  "Unload the Creo Bridge library."
+  (when *bridge-loaded*
+    (setf *bridge-loaded* nil)
+    (print-to-message-window "Creo Bridge library unloaded")))
+
+;;; ============================================================================
+;;; Foreign types
+;;; ============================================================================
+
+(defctype creo-error :int)
+(defctype creo-handle :pointer)
+(defctype creo-model-handle :pointer)
+(defctype creo-assembly-handle :pointer)
+(defctype creo-feature-handle :pointer)
+(defctype creo-component-handle :pointer)
+(defctype creo-solid-handle :pointer)
+(defctype creo-axis-handle :pointer)
+(defctype creo-csys-handle :pointer)
+(defctype creo-element-tree-handle :pointer)
+
+;; Error codes
+(defconstant +creo-ok+ 0)
+(defconstant +creo-error-general+ -1)
+(defconstant +creo-error-not-found+ -2)
+(defconstant +creo-error-invalid-input+ -3)
+(defconstant +creo-error-no-session+ -4)
+(defconstant +creo-error-no-model+ -5)
+(defconstant +creo-error-feature-unsupported+ -6)
+(defconstant +creo-error-export-failed+ -7)
+
+;; Joint types
+(defconstant +creo-joint-none+ -1)
+(defconstant +creo-joint-revolute+ 21)
+(defconstant +creo-joint-prismatic+ 12)
+(defconstant +creo-joint-spherical+ 14)
+(defconstant +creo-joint-fixed+ 5)
+
+;; Model types
+(defconstant +creo-mdl-part+ 1)
+(defconstant +creo-mdl-assembly+ 2)
+
+;;; ============================================================================
+;;; Foreign structs
+;;; ============================================================================
+
+(defcstruct creo-transform
+  "4x4 homogeneous transform matrix"
+  (rotation (:array :double 9))
+  (translation (:array :double 3)))
+
+(defcstruct creo-mass-property
+  "Mass property values"
+  (mass :double)
+  (volume :double)
+  (com-x :double)
+  (com-y :double)
+  (com-z :double)
+  (inertia-xx :double)
+  (inertia-xy :double)
+  (inertia-xz :double)
+  (inertia-yx :double)
+  (inertia-yy :double)
+  (inertia-yz :double)
+  (inertia-zx :double)
+  (inertia-zy :double)
+  (inertia-zz :double))
+
+(defcstruct creo-axis-data
+  "Axis datum information"
+  (origin (:array :double 3))
+  (direction (:array :double 3))
+  (length :double))
+
+(defcstruct creo-joint-info
+  "Joint information extracted from ElementTree"
+  (datum-name (:array :char 256))
+  (parent-link-name (:array :char 256))
+  (child-link-name (:array :char 256))
+  (joint-type :int)
+  (min-limit :double)
+  (max-limit :double)
+  (damping :double)
+  (friction :double))
+
+;;; ============================================================================
+;;; Initialization functions
+;;; ============================================================================
+
+(defcfun ("CreoBridge_Initialize" %creo-bridge-initialize) creo-error)
+
+(defun creo-bridge-initialize ()
+  "Initialize the Creo Bridge library."
+  (let ((result (%creo-bridge-initialize)))
+    (if (= result +creo-ok+)
+        (progn
+          (print-to-message-window "Creo Bridge initialized")
+          t)
+        (progn
+          (print-to-message-window (format nil "Failed to initialize Creo Bridge: ~A"
+                                           (creo-bridge-get-error-string result))
+                                   :warn)
+          nil))))
+
+(defcfun ("CreoBridge_Shutdown" %creo-bridge-shutdown) creo-error)
+
+(defun creo-bridge-shutdown ()
+  "Shutdown the Creo Bridge library."
+  (%creo-bridge-shutdown))
+
+(defcfun ("CreoBridge_IsInitialized" %creo-bridge-is-initialized) :boolean)
+
+(defcfun ("CreoBridge_IsCreoRunning" %creo-bridge-is-creo-running) :boolean)
+
+(defun creo-is-running ()
+  "Check if Creo is currently running."
+  (%creo-bridge-is-creo-running))
+
+;;; ============================================================================
+;;; Session functions
+;;; ============================================================================
+
+(defcfun ("CreoBridge_GetSession" %creo-bridge-get-session) creo-handle)
+
+(defcfun ("CreoBridge_GetCurrentModel" %creo-bridge-get-current-model) creo-model-handle)
+
+(defun get-current-model ()
+  "Get the current active Creo model."
+  (let ((model (%creo-bridge-get-current-model)))
+    (if (null-pointer-p model)
+        (progn
+          (print-to-message-window "No active Creo model" :warn)
+          nil)
+        model)))
+
+;;; ============================================================================
+;;; Model functions
+;;; ============================================================================
+
+(defcfun ("CreoBridge_ModelGetType" %creo-bridge-model-get-type) creo-error
+  (model creo-model-handle)
+  (type :pointer))
+
+(defun model-get-type (model)
+  "Get model type (part or assembly)."
+  (with-foreign-object (type :int)
+    (let ((err (%creo-bridge-model-get-type model type)))
+      (if (= err +creo-ok+)
+          (let ((t-value (mem-ref type :int)))
+            (cond
+              ((= t-value +creo-mdl-part+) :part)
+              ((= t-value +creo-mdl-assembly+) :assembly)
+              (t :unknown)))
+          :unknown))))
+
+(defcfun ("CreoBridge_ModelGetName" %creo-bridge-model-get-name) creo-error
+  (model creo-model-handle)
+  (name :pointer)
+  (max-len :int))
+
+(defun model-get-name (model)
+  "Get model name."
+  (with-foreign-output-to-string (name 256)
+    (%creo-bridge-model-get-name model name 256)))
+
+(defcfun ("CreoBridge_ModelIsAssembly" %creo-bridge-model-is-assembly) :boolean
+  (model creo-model-handle))
+
+(defcfun ("CreoBridge_ModelIsPart" %creo-bridge-model-is-part) :boolean
+  (model creo-model-handle))
+
+;;; ============================================================================
+;;; Assembly functions
+;;; ============================================================================
+
+(defcfun ("CreoBridge_AssemblyGetComponentCount" %creo-bridge-assembly-get-component-count) creo-error
+  (asm creo-assembly-handle)
+  (count :pointer))
+
+(defcfun ("CreoBridge_AssemblyGetComponent" %creo-bridge-assembly-get-component) creo-error
+  (asm creo-assembly-handle)
+  (index :int)
+  (comp :pointer))
+
+(defun assembly-get-components (asm)
+  "Get list of components in an assembly."
+  (with-foreign-object (count :int)
+    (let ((err (%creo-bridge-assembly-get-component-count asm count)))
+      (unless (= err +creo-ok+)
+        (return-from assembly-get-components nil))
+      (let ((n (mem-ref count :int))
+            (components nil))
+        (dotimes (i n)
+          (with-foreign-object (comp :pointer)
+            (when (= (%creo-bridge-assembly-get-component asm i comp) +creo-ok+)
+              (push (mem-ref comp :pointer) components))))
+        (nreverse components)))))
+
+;;; ============================================================================
+;;; Feature functions
+;;; ============================================================================
+
+(defcfun ("CreoBridge_ModelGetFeatureCount" %creo-bridge-model-get-feature-count) creo-error
+  (model creo-model-handle)
+  (count :pointer))
+
+(defcfun ("CreoBridge_ModelGetFeature" %creo-bridge-model-get-feature) creo-error
+  (model creo-model-handle)
+  (index :int)
+  (feat :pointer))
+
+(defun model-get-features (model)
+  "Get list of features in a model."
+  (with-foreign-object (count :int)
+    (let ((err (%creo-bridge-model-get-feature-count model count)))
+      (unless (= err +creo-ok+)
+        (return-from model-get-features nil))
+      (let ((n (mem-ref count :int))
+            (features nil))
+        (dotimes (i n)
+          (with-foreign-object (feat :pointer)
+            (when (= (%creo-bridge-model-get-feature model i feat) +creo-ok+)
+              (push (mem-ref feat :pointer) features))))
+        (nreverse features)))))
+
+;;; ============================================================================
+;;; ElementTree functions
+;;; ============================================================================
+
+(defcfun ("CreoBridge_FeatureGetElementTree" %creo-bridge-feature-get-element-tree) creo-error
+  (feat creo-feature-handle)
+  (tree :pointer))
+
+(defcfun ("CreoBridge_ElementTreeGetJointInfo" %creo-bridge-element-tree-get-joint-info) creo-error
+  (feat creo-feature-handle)
+  (info :pointer))
+
+(defun feature-get-joint-info (feat)
+  "Extract joint information from a feature's element tree."
+  (with-foreign-object (info 'creo-joint-info)
+    (let ((err (%creo-bridge-element-tree-get-joint-info feat info)))
+      (if (= err +creo-ok+)
+          (with-foreign-slots ((datum-name parent-link-name child-link-name
+                                           joint-type min-limit max-limit
+                                           damping friction)
+                               info (:struct creo-joint-info))
+            (list :datum-name (foreign-string-to-lisp datum-name)
+                  :parent-link-name (foreign-string-to-lisp parent-link-name)
+                  :child-link-name (foreign-string-to-lisp child-link-name)
+                  :joint-type (case (mem-ref joint-type :int)
+                                (+creo-joint-revolute :revolute)
+                                (+creo-joint-prismatic :prismatic)
+                                (+creo-joint-spherical :spherical)
+                                (+creo-joint-fixed :fixed)
+                                (t :none))
+                  :min-limit (mem-ref min-limit :double)
+                  :max-limit (mem-ref max-limit :double)
+                  :damping (mem-ref damping :double)
+                  :friction (mem-ref friction :double)))
+          nil))))
+
+;;; ============================================================================
+;;; Solid functions
+;;; ============================================================================
+
+(defcfun ("CreoBridge_ModelAsSolid" %creo-bridge-model-as-solid) creo-solid-handle
+  (model creo-model-handle))
+
+(defcfun ("CreoBridge_SolidGetMassProperty" %creo-bridge-solid-get-mass-property) creo-error
+  (solid creo-solid-handle)
+  (props :pointer))
+
+(defun solid-get-mass-property (model)
+  "Get mass properties of a solid model."
+  (let ((solid (%creo-bridge-model-as-solid model)))
+    (when (null-pointer-p solid)
+      (return-from solid-get-mass-property nil))
+    (with-foreign-object (props 'creo-mass-property)
+      (let ((err (%creo-bridge-solid-get-mass-property solid props)))
+        (if (= err +creo-ok+)
+            (with-foreign-slots ((mass volume
+                                     com-x com-y com-z
+                                     inertia-xx inertia-xy inertia-xz
+                                     inertia-yx inertia-yy inertia-yz
+                                     inertia-zx inertia-zy inertia-zz)
+                                 props (:struct creo-mass-property))
+              (list :mass (mem-ref mass :double)
+                    :volume (mem-ref volume :double)
+                    :center-of-gravity (vector (mem-ref com-x :double)
+                                               (mem-ref com-y :double)
+                                               (mem-ref com-z :double))
+                    :inertia-tensor (make-array '(3 3) :element-type 'double-float
+                                                 :initial-contents
+                                                 (list (list (mem-ref inertia-xx :double)
+                                                             (mem-ref inertia-xy :double)
+                                                             (mem-ref inertia-xz :double))
+                                                       (list (mem-ref inertia-yx :double)
+                                                             (mem-ref inertia-yy :double)
+                                                             (mem-ref inertia-yz :double))
+                                                       (list (mem-ref inertia-zx :double)
+                                                             (mem-ref inertia-zy :double)
+                                                             (mem-ref inertia-zz :double))))))
+            nil)))))
+
+(defcfun ("CreoBridge_SolidIsSkeleton" %creo-bridge-solid-is-skeleton) :boolean
+  (solid creo-solid-handle))
+
+;;; ============================================================================
+;;; Datum functions
+;;; ============================================================================
+
+(defcfun ("CreoBridge_ModelGetAxisCount" %creo-bridge-model-get-axis-count) creo-error
+  (model creo-model-handle)
+  (count :pointer))
+
+(defcfun ("CreoBridge_ModelGetAxis" %creo-bridge-model-get-axis) creo-error
+  (model creo-model-handle)
+  (index :int)
+  (axis :pointer))
+
+(defcfun ("CreoBridge_AxisGetName" %creo-bridge-axis-get-name) creo-error
+  (axis creo-axis-handle)
+  (name :pointer)
+  (max-len :int))
+
+(defcfun ("CreoBridge_AxisGetData" %creo-bridge-axis-get-data) creo-error
+  (axis creo-axis-handle)
+  (data :pointer))
+
+(defun model-get-axes (model)
+  "Get list of axes in a model."
+  (with-foreign-object (count :int)
+    (let ((err (%creo-bridge-model-get-axis-count model count)))
+      (unless (= err +creo-ok+)
+        (return-from model-get-axes nil))
+      (let ((n (mem-ref count :int))
+            (axes nil))
+        (dotimes (i n)
+          (with-foreign-object (axis :pointer)
+            (when (= (%creo-bridge-model-get-axis model i axis) +creo-ok+)
+              (with-foreign-output-to-string (name 256)
+                (%creo-bridge-axis-get-name (mem-ref axis :pointer) name 256))
+              (push (cons (foreign-string-to-lisp name) (mem-ref axis :pointer)) axes))))
+        (nreverse axes)))))
+
+(defcfun ("CreoBridge_ModelGetCsysCount" %creo-bridge-model-get-csys-count) creo-error
+  (model creo-model-handle)
+  (count :pointer))
+
+(defcfun ("CreoBridge_ModelGetCsys" %creo-bridge-model-get-csys) creo-error
+  (model creo-model-handle)
+  (index :int)
+  (csys :pointer))
+
+(defcfun ("CreoBridge_CsysGetName" %creo-bridge-csys-get-name) creo-error
+  (csys creo-csys-handle)
+  (name :pointer)
+  (max-len :int))
+
+(defcfun ("CreoBridge_CsysGetTransform" %creo-bridge-csys-get-transform) creo-error
+  (csys creo-csys-handle)
+  (transform :pointer))
+
+(defun model-get-csys-list (model)
+  "Get list of coordinate systems in a model."
+  (with-foreign-object (count :int)
+    (let ((err (%creo-bridge-model-get-csys-count model count)))
+      (unless (= err +creo-ok+)
+        (return-from model-get-csys-list nil))
+      (let ((n (mem-ref count :int))
+            (csyss nil))
+        (dotimes (i n)
+          (with-foreign-object (csys :pointer)
+            (when (= (%creo-bridge-model-get-csys model i csys) +creo-ok+)
+              (with-foreign-output-to-string (name 256)
+                (%creo-bridge-csys-get-name (mem-ref csys :pointer) name 256))
+              (push (cons (foreign-string-to-lisp name) (mem-ref csys :pointer)) csyss))))
+        (nreverse csyss)))))
+
+(defun csys-get-transform (csys)
+  "Get transform of a coordinate system."
+  (with-foreign-object (transform 'creo-transform)
+    (let ((err (%creo-bridge-csys-get-transform csys transform)))
+      (if (= err +creo-ok+)
+          (with-foreign-slots ((rotation translation)
+                               transform (:struct creo-transform))
+            (let ((rot (make-array '(3 3) :element-type 'double-float))
+                  (trans (make-array 3 :element-type 'double-float)))
+              ;; Copy rotation - rotation is an inline array of 9 doubles
+              (dotimes (i 9)
+                (setf (aref rot (floor i 3) (mod i 3))
+                      (cffi:foreign-aref rotation i)))
+              ;; Copy translation - translation is an inline array of 3 doubles
+              (dotimes (i 3)
+                (setf (aref trans i)
+                      (cffi:foreign-aref translation i)))
+              (make-transform rot trans)))
+          (identity-transform)))))
+
+;;; ============================================================================
+;;; Mesh export functions
+;;; ============================================================================
+
+(defcfun ("CreoBridge_ExportMeshSTLBinary" %creo-bridge-export-mesh-stl-binary) creo-error
+  (model creo-model-handle)
+  (csys-name :string)
+  (output-file :string)
+  (quality :int))
+
+(defcfun ("CreoBridge_ExportMeshSTLAscii" %creo-bridge-export-mesh-stl-ascii) creo-error
+  (model creo-model-handle)
+  (csys-name :string)
+  (output-file :string)
+  (quality :int))
+
+(defcfun ("CreoBridge_ExportMeshSTEP" %creo-bridge-export-mesh-step) creo-error
+  (model creo-model-handle)
+  (output-file :string))
+
+(defun export-mesh (model output-file &key (format :stl-binary) (quality 3) csys-name)
+  "Export mesh from a model."
+  (let ((csys (or csys-name "")))
+    (case format
+      (:stl-binary
+       (%creo-bridge-export-mesh-stl-binary model csys output-file quality))
+      (:stl-ascii
+       (%creo-bridge-export-mesh-stl-ascii model csys output-file quality))
+      (:step
+       (%creo-bridge-export-mesh-step model output-file))
+      (t (error "Unknown mesh format: ~A" format)))))
+
+;;; ============================================================================
+;;; Error handling
+;;; ============================================================================
+
+(defcfun ("CreoBridge_GetLastError" %creo-bridge-get-last-error) :string)
+
+(defcfun ("CreoBridge_GetErrorString" %creo-bridge-get-error-string) :string
+  (error creo-error))
+
+(defun creo-bridge-get-last-error ()
+  "Get last error message from Creo Bridge."
+  (%creo-bridge-get-last-error))
+
+(defun creo-error-string (code)
+  "Get error string for an error code."
+  (%creo-bridge-get-error-string code))
 
 ;;; ============================================================================
 ;;; Load Creo Toolkit library
@@ -29,7 +516,14 @@
   "Load the Creo Toolkit library."
   (unless *creo-library-loaded*
     (when path
-      (pushnew path cffi:*default-foreign-library-pathname-types* :test #'/=))
+      (pushnew path *creo-library-paths* :test #'string=)
+      ;; Add to Windows PATH environment variable for DLL loading
+      #+windows
+      (let* ((current-path (or (sb-ext:posix-getenv "PATH") ""))
+             (new-path (if (find path current-path :test #'char-equal)
+                           current-path
+                           (concatenate 'string path ";" current-path))))
+        (setf (sb-ext:posix-getenv "PATH") new-path)))
     (handler-case
         (progn
           (use-foreign-library creo-toolkit)
@@ -51,27 +545,28 @@
 (defctype pro-char :char)
 
 ;; Creo object handles (opaque pointers)
-(defcstruct pro-app ())
-(defcstruct pro-model ())
-(defcstruct pro-assembly ())
-(defcstruct pro-part ())
-(defcstruct pro-feature ())
-(defcstruct pro-solid ())
-(defcstruct pro-axis ())
-(defcstruct pro-csys ())
-(defcstruct pro-surface ())
-(defcstruct pro-curve ())
-(defcstruct pro-datum ())
-(defcstruct pro-component ())
-(defcstruct pro-component-path ())
-(defcstruct pro-transform3d ())
-(defcstruct pro-mass-property ())
-(defcstruct pro-unit ())
-(defcstruct pro-material ())
+;; These are forward declarations for opaque C structs
+(defcstruct pro-app)
+(defcstruct pro-model)
+(defcstruct pro-assembly)
+(defcstruct pro-part)
+(defcstruct pro-feature)
+(defcstruct pro-solid)
+(defcstruct pro-axis)
+(defcstruct pro-csys)
+(defcstruct pro-surface)
+(defcstruct pro-curve)
+(defcstruct pro-datum)
+(defcstruct pro-component)
+(defcstruct pro-component-path)
+(defcstruct pro-transform3d)
+(defcstruct pro-mass-property)
+(defcstruct pro-unit)
+(defcstruct pro-material)
 
-;; String type
-(defctype pro-name :char-array)
-(defctype pro-pathname :char-array)
+;; String types (fixed-size char arrays)
+(defctype pro-name (:array :char 256))
+(defctype pro-pathname (:array :char 512))
 
 ;; Array types
 (defcstruct pro-array-int
@@ -260,7 +755,7 @@
     (let ((err (%pro-model-type-get model type)))
       (if (= err +pro-tk-no-error+)
           (mem-ref type :int)
-          :pro-mdl-inactive)))))
+          :pro-mdl-inactive))))
 
 ;; Get model name
 (defcfun ("ProModelNameGet" %pro-model-name-get) pro-error
@@ -330,7 +825,7 @@
     (let ((err (%pro-feature-type-get feat type)))
       (if (= err +pro-tk-no-error+)
           (mem-ref type :int)
-          :none)))))
+          :none))))
 
 (defcfun ("ProFeatureNameGet" %pro-feature-name-get) pro-error
   (feat :pointer)
@@ -394,14 +889,7 @@
 ;;; ============================================================================
 ;;; High-level wrapper functions
 ;;; ============================================================================
-
-(defun get-current-model ()
-  "Get the currently active model in Creo session."
-  (multiple-call (values model err)
-    (pro-current-model-get))
-  (unless model
-    (error 'creo-error :message "Failed to get current model" :error-code err))
-  model)
+;; Note: get-current-model is already defined earlier in the file (line 173)
 
 (defun get-model-name (model)
   "Get the name of a model."
@@ -413,7 +901,7 @@
     (case type
       (1 :part)
       (2 :assembly)
-      (otherwise :unknown)))))
+      (otherwise :unknown))))
 
 (defun model-is-assembly (model)
   "Check if a model is an assembly."
@@ -454,3 +942,54 @@
 (defun finalize-protk ()
   "Finalize ProToolkit (called when unloading DLL)."
   (print-to-message-window "cl-creo2urdf: ProToolkit finalized"))
+
+;;; ============================================================================
+;;; Stub implementations for missing functions
+;;; ============================================================================
+
+;; Stub for creo-bridge-get-error-string (used before defined)
+(defun creo-bridge-get-error-string (code)
+  "Get error string for a Creo Bridge error code."
+  (format nil "Creo Bridge error code: ~A" code))
+
+;; Stub for transform utilities
+(defun creo-transform-matrix (transform)
+  "Extract 4x4 matrix from Creo transform struct."
+  (declare (ignore transform))
+  (make-array '(4 4) :element-type 'double-float :initial-element 1.0d0))
+
+(defun creo-transform-origin (transform)
+  "Extract origin vector from Creo transform struct."
+  (declare (ignore transform))
+  (make-array 3 :element-type 'double-float :initial-element 0.0d0))
+
+;; Stub for with-foreign-output-to-string (would need CFFI implementation)
+(defmacro with-foreign-output-to-string ((var-ptr size) &body body)
+  "Macro for writing to a foreign string buffer.
+   PTR-VAR is bound to a foreign char* pointer.
+   SIZE is the buffer size."
+  (let ((buffer (gensym "BUFFER")))
+    `(let ((,buffer (make-array ,size :element-type '(unsigned-byte 8))))
+       (setf ,var-ptr (foreign-array-pointer ,buffer))
+       ,@body)))
+
+;; Stub for NAME variable (used in creo-ffi)
+(defvar *name-buffer* ""
+  "Buffer for name strings.")
+
+;; Stub for axis-related functions
+(defun list-model-axes (model)
+  "List axes in a model.
+   Returns list of (name . handle) pairs."
+  (declare (ignore model))
+  nil)
+
+(defun extract-axis-data (axis handle scale)
+  "Extract axis data from Creo model."
+  (declare (ignore axis handle scale))
+  (make-transform))
+
+(defun list-model-csys (model)
+  "List coordinate systems in a model."
+  (declare (ignore model))
+  nil)

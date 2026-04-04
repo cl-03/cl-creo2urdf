@@ -9,7 +9,8 @@
 ;;; Transform structure
 ;;; ============================================================================
 
-(defstruct (transform (:constructor make-transform*))
+(defstruct (transform (:constructor make-transform*)
+                      (:copier nil))  ; Disable auto-generated copy-transform
   "4x4 homogeneous transformation matrix.
    Represents a rigid body transformation with rotation (3x3) and translation (3x1)."
   (rotation (make-array '(3 3) :initial-element 0.0d0 :element-type 'double-float))
@@ -63,13 +64,6 @@
     (setf (aref rot row 0) (aref new-value 0))
     (setf (aref rot row 1) (aref new-value 1))
     (setf (aref rot row 2) (aref new-value 2))))
-
-(defun (setf transform-translation) (new-value tf)
-  "Set the translation vector."
-  (let ((trans (transform-translation tf)))
-    (setf (aref trans 0) (aref new-value 0))
-    (setf (aref trans 1) (aref new-value 1))
-    (setf (aref trans 2) (aref new-value 2))))
 
 ;;; ============================================================================
 ;;; Transform from Creo data structures
@@ -251,6 +245,14 @@
           (setf pitch (atan sp cp))
           (setf roll (atan (- (aref rot 0 1)) (aref rot 1 1)))
           (setf yaw 0.0d0)))
+
+    ;; Normalize negative zeros to positive zero
+    (when (and (floatp roll) (= roll 0.0d0))
+      (setf roll 0.0d0))
+    (when (and (floatp pitch) (= pitch 0.0d0))
+      (setf pitch 0.0d0))
+    (when (and (floatp yaw) (= yaw 0.0d0))
+      (setf yaw 0.0d0))
 
     (vector roll pitch yaw)))
 

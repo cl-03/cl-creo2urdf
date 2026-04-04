@@ -1,0 +1,6 @@
+cl-creo2urdf
+Run Creo2UrDF
+Export current assembly to URDF format
+Export URDF
+Settings
+Configure URDF export settings

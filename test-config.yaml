@@ -1,0 +1,20 @@
+# Test configuration for cl-creo2urdf
+robotName: "test_robot"
+exportMeshes: false
+meshFormat: "stl_binary"
+scale: [0.001, 0.001, 0.001]
+warningsAreFatal: false
+urdfNumericalPrecision: 8
+assignedMasses:
+  base_link: 1.0
+  link1: 0.5
+  link2: 0.3
+assignedInertias:
+  - linkName: base_link
+    xx: 0.01
+    yy: 0.02
+    zz: 0.015
+  - linkName: link1
+    xx: 0.005
+    yy: 0.008
+    zz: 0.006

@@ -81,7 +81,7 @@
              (export-step model-handle output-file))
             (otherwise
              (error 'export-error
-                    :message (format nil "Unsupported mesh format: ~A" format)))))
+                    :message (format nil "Unsupported mesh format: ~A" format))))
 
           ;; Sanitize binary STL if needed
           (when (string= format "stl_binary")

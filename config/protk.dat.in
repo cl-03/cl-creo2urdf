@@ -1,0 +1,8 @@
+name cl-creo2urdf
+Startup DLL
+Allow_stop TRUE
+Delay_start FALSE
+exec_file @CMAKE_BINARY_DIR@/bin/creo_bridge.dll
+text_dir @CMAKE_SOURCE_DIR@/config/text
+message_dir @CMAKE_SOURCE_DIR@/config/text
+END

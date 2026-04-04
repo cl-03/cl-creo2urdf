@@ -55,14 +55,22 @@
     (otherwise :unknown)))
 
 (defun creotype-to-joint-type (creo-constraint-type)
-  "Convert Creo constraint type to internal joint type."
-  ;; From Creo Toolkit ProAsmcompSetType
+  "Convert Creo constraint type to internal joint type.
+
+   Creo constraint types (from ProAsmcompSetType):
+   - 21 (Pin)      -> Revolute joint
+   - 12 (Slider)   -> Prismatic joint
+   - 14 (Ball)     -> Spherical joint (expanded to 3 revolute joints)
+   - 13 (Cylinder) -> Continuous joint (rotation + translation)
+   - 5 (Fixed)     -> Fixed joint
+   - 16 (Weld)     -> Fixed joint"
   (case creo-constraint-type
-    (21 :revolute)    ; PRO_ASM_SET_TYPE_PIN
-    (12 :prismatic)   ; PRO_ASM_SET_TYPE_SLIDER
-    (14 :spherical)   ; PRO_ASM_SET_TYPE_BALL
-    (5 :fixed)        ; PRO_ASM_SET_TYPE_FIXED
-    (16 :fixed)       ; PRO_ASM_SET_TYPE_WELD
+    (+creo-constraint-pin+ :revolute)        ; PRO_ASM_SET_TYPE_PIN
+    (+creo-constraint-slider+ :prismatic)    ; PRO_ASM_SET_TYPE_SLIDER
+    (+creo-constraint-ball+ :spherical)      ; PRO_ASM_SET_TYPE_BALL
+    (+creo-constraint-cylinder+ :continuous) ; PRO_ASM_SET_TYPE_CYLINDER
+    (+creo-constraint-fixed+ :fixed)         ; PRO_ASM_SET_TYPE_FIXED
+    (+creo-constraint-weld+ :fixed)          ; PRO_ASM_SET_TYPE_WELD
     (otherwise :fixed)))
 
 ;;; ============================================================================

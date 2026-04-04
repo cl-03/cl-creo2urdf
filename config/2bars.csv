@@ -1,0 +1,17 @@
+# 双连杆机器人关节配置
+#
+# 格式：joint_name,lower_limit,upper_limit,velocity_limit,effort_limit,damping,friction
+#
+# 关节说明:
+#   joint1 - 基座到连杆 1 的旋转关节（-180° 到 +180°）
+#   joint2 - 连杆 1 到连杆 2 的旋转关节（-90° 到 +90°）
+#
+# 单位:
+#   - 位置限制：度（degrees）
+#   - 速度：rad/s
+#   - 力矩：N*m
+#
+
+joint_name,lower_limit,upper_limit,velocity_limit,effort_limit,damping,friction
+joint1,-180,180,10.0,50.0,0.1,0.05
+joint2,-90,90,5.0,25.0,0.05,0.02

@@ -1,0 +1,8 @@
+name cl-creo2urdf
+Startup DLL
+Allow_stop TRUE
+Delay_start FALSE
+exec_file cl-creo2urdf.dll
+text_dir .\cl-creo2urdf\text
+message_dir .\cl-creo2urdf\text
+END

@@ -1,113 +1,144 @@
 # cl-creo2urdf
 
-Pure Common Lisp implementation of a Creo Parametric to URDF exporter plugin.
+Pure Common Lisp implementation of a Creo Parametric to URDF exporter plugin, with C++ bridge layer for Creo Toolkit integration.
+
+## Documentation
+
+- **[QUICKSTART.md](QUICKSTART.md)** - Quick start guide
+- **[DEVELOPERS.md](DEVELOPERS.md)** - Developer guide
+- **[CHANGELOG.md](CHANGELOG.md)** - Release history
+- **[RELEASE.md](RELEASE.md)** - Release checklist
 
 ## Overview
 
-This library exports robot mechanisms from Creo Parametric assemblies to URDF (Unified Robot Description Format) format, supporting:
+This library exports robot mechanisms from Creo Parametric assemblies to URDF format. It consists of:
 
-- **Joint types**: Revolute, Prismatic, Fixed, Spherical (expanded to 3 revolute joints)
-- **Link properties**: Mass, center of mass, inertia tensor
-- **Mesh export**: STL (binary/ASCII), STEP formats
-- **Sensors**: Force-torque sensors, IMU, camera, depth, lidar
-- **Collision geometry**: Box, cylinder, sphere primitives
-- **Configuration**: YAML for export parameters, CSV for joint limits
+1. **C++ Bridge Layer** - Wraps Creo Toolkit C++ API with a clean C interface
+2. **Common Lisp Library** - Pure Lisp code that calls the bridge via CFFI
+3. **Windows Installer** - C# application for one-click installation
 
 ## Requirements
 
-- Common Lisp implementation (SBCL 2.1+, CCL 1.12+, Allegro CL 10+)
-- CFFI library
-- Creo Parametric 9.0+ with Toolkit SDK (for runtime usage)
-- Windows (for Creo Toolkit DLL access)
+### For Building
 
-## Installation
+- **Windows 10/11** (64-bit)
+- **Creo Parametric 9.0+** (with Toolkit SDK)
+- **CMake 3.15+**
+- **Visual Studio 2019/2022** (with C++ Desktop development workload)
+- **.NET 8 SDK** (for installer, optional)
+- **Common Lisp** (SBCL 2.1+, CCL 1.12+, or Allegro CL 10+)
 
-### Quicklisp
+### For Runtime
 
-```lisp
-(ql:quickload :cl-creo2urdf)
+- **Creo Parametric 9.0+** (with valid Toolkit license)
+- **cl-creo2urdf.dll** (included in releases)
+- **Quicklisp** (for Lisp dependencies)
+
+## Quick Start
+
+### Option 1: Use Pre-built Installer (Recommended)
+
+1. Download the latest release from [Releases](https://github.com/cl-03/cl-creo2urdf/releases)
+2. Run `Creo2UrdfInstaller.exe` as Administrator
+3. The installer will:
+   - Detect your Creo installation
+   - Copy plugin files
+   - Configure `protk.dat`
+   - Create desktop shortcut
+
+### Option 2: Build from Source
+
+```batch
+# Clone repository
+git clone https://github.com/cl-03/cl-creo2urdf.git
+cd cl-creo2urdf
+
+# Run install script (detects Creo automatically)
+install.bat
 ```
 
-### Manual
+### Option 3: Manual Build
 
-1. Clone this repository
-2. Ensure CFFI is available
-3. Load the system:
+```batch
+# Configure with CMake
+mkdir build && cd build
+cmake ..\bridge -G "Visual Studio 17 2022" -A x64 ^
+    -DCREO_TOOLKIT_PATH="C:\Program Files\PTC\Creo 11.0.3.0\Common Files"
 
-```lisp
-(asdf:load-system :cl-creo2urdf)
+# Build
+cmake --build . --config Release
+
+# Install (copy files manually)
+copy bin\Release\creo_bridge.dll "C:\Program Files\PTC\Creo 11.0.3.0\cl-creo2urdf\bin\"
 ```
 
 ## Usage
 
-### From REPL
+### From Creo UI
+
+1. **Start Creo Parametric**
+2. **Load your assembly** (must use Pin/Slider/Ball/Fixed constraints)
+3. **Click the "cl-creo2urdf" tab** in the ribbon
+4. **Click "Export URDF"**
+5. **Select configuration files**:
+   - `config.yaml` - Export parameters
+   - `joints.csv` - Joint limits and dynamics
+6. **Select output directory**
+
+### From Common Lisp
 
 ```lisp
-(use-package :cl-creo2urdf)
+;; Load the system
+(asdf:load-system :cl-creo2urdf)
 
-;; Export with file paths
-(run-creo2urdf :yaml-file "path/to/config.yaml"
-               :csv-file "path/to/joints.csv"
-               :output-path "path/to/output/")
-
-;; Demo export (uses example files)
-(demo-export)
+;; Export URDF
+(cl-creo2urdf:run-creo2urdf
+  :yaml-file "path/to/config.yaml"
+  :csv-file "path/to/joints.csv"
+  :output-path "path/to/output/")
 ```
 
-### From Creo Toolkit Session
+### From Command Line (Batch Mode)
 
-When loaded as a Creo Toolkit plugin:
+```batch
+REM Set environment
+set CREO_INSTALL_PATH=C:\Program Files\PTC\Creo 11.0.3.0\Common Files
 
-1. Load the assembly mechanism in Creo
-2. Click the Creo2UrDF button in the ribbon
-3. Select YAML configuration file
-4. Select CSV joint parameters file
-5. Select output directory
-
-### Batch Mode
-
-```lisp
-;; Command-line batch export
-(batch-export "assembly.asm" "config.yaml" "joints.csv" "output/")
+REM Run Lisp script (using SBCL)
+sbcl --load "export-script.lisp" ^
+     --eval "(cl-creo2urdf:run-creo2urdf :yaml-file \"config.yaml\" :csv-file \"joints.csv\" :output-path \"output/\")" ^
+     --quit
 ```
 
 ## Configuration
 
-### YAML File Format
+Example configuration files are provided in the `config/` directory:
+
+- `example-config.yaml` - Complete example with all options documented
+- `example-joints.csv` - CSV template for joint parameters
+- `2bars.yaml` and `2bars.csv` - Simple two-link robot example
+
+### YAML File (config.yaml)
 
 ```yaml
 # Robot name in URDF
 robotName: "my_robot"
 
-# Rename elements
+# Rename elements (Creo name -> URDF name)
 rename:
   BAR--BAR_LONGER: joint1
-  BAR_2--BAR: joint2
-
-# Include other YAML files
-includes: [subconfig.yaml]
-
-# Treatment of warnings
-warningsAreFatal: true
-
-# Numerical precision (1-15 decimal places)
-urdfNumericalPrecision: 8
+  BASE_LINK: base_link
 
 # Root link and origin
 root: "base_link"
 originXYZ: [0.0, 0.0, 0.0]
 originRPY: [0.0, 0.0, 0.0]
 
-# Mesh export
+# Mesh export settings
 exportMeshes: true
 meshFormat: "stl_binary"
-meshQuality: 3
-filenameformat: "%s"
-forcelowercase: false
-stringToRemoveFromMeshFileName: "_prt"
-
-# Scale factors (e.g., mm to m)
-scale: [0.001, 0.001, 0.001]
+meshQuality: 5
+scale: [0.001, 0.001, 0.001]  # mm to m
 
 # Assigned masses (kg)
 assignedMasses:
@@ -133,14 +164,9 @@ sensors:
     frameName: SCSYS_IMU
     sensorType: imu
     updateRate: 100.0
-
-forceTorqueSensors:
-  - jointName: joint1
-    sensorName: ft_sensor_1
-    frame: sensor
 ```
 
-### CSV File Format
+### CSV File (joints.csv)
 
 ```csv
 joint_name,lower_limit,upper_limit,velocity_limit,effort_limit,damping,friction
@@ -148,68 +174,82 @@ joint1,-180,180,10.0,100.0,0.1,0.05
 joint2,-90,90,5.0,50.0,0.05,0.02
 ```
 
-**Columns:**
-- `joint_name`: Name of the joint (required)
-- `lower_limit`: Lower position limit in degrees (revolute) or meters (prismatic)
-- `upper_limit`: Upper position limit
-- `velocity_limit`: Velocity limit (rad/s or m/s)
-- `effort_limit`: Effort limit (Nm or N)
-- `damping`: Damping coefficient
-- `friction`: Friction coefficient
+**Note:** Position limits are specified in **degrees** for revolute joints and **meters** for prismatic joints.
+
+## Assembly Requirements
+
+For successful URDF export, your Creo assembly must:
+
+1. **Use mechanism constraints** (not assembly constraints):
+   - **Pin** → Revolute joint
+   - **Slider** → Prismatic joint
+   - **Ball** → Spherical joint (exported as 3 revolute joints)
+   - **Fixed/Weld** → Fixed joint
+
+2. **Define coordinate systems** on each part:
+   - Default: First CSYS found
+   - Custom: Specify in `linkFrames` section of YAML
+
+3. **Have valid mass properties**:
+   - Assigned in YAML, or
+   - Calculated from Creo model
 
 ## Architecture
 
 ```
 cl-creo2urdf/
-├── cl-creo2urdf.asd      # ASDF system definition
-├── package.lisp          # Package exports
-├── src/
-│   ├── utils.lisp        # Utilities, constants, error handling
-│   ├── transform.lisp    # Coordinate transformations
-│   ├── creo-ffi.lisp     # CFFI bindings for Creo Toolkit
-│   ├── element-tree.lisp # ElementTree parsing for joints
-│   ├── joint.lisp        # Joint handling
-│   ├── link.lisp         # Link and inertia handling
-│   ├── sensors.lisp      # Sensor configuration
-│   ├── mesh-export.lisp  # Mesh export (STL, STEP)
-│   ├── config.lisp       # YAML/CSV parsing
+├── bridge/                 # C++ Bridge layer
+│   ├── include/creo_bridge.h   # C API header
+│   ├── src/creo_bridge.cpp     # C API implementation
+│   └── CMakeLists.txt          # CMake build config
+├── src/                    # Common Lisp source
+│   ├── utils.lisp          # Utilities, constants, errors
+│   ├── transform.lisp      # 4x4 transform operations
+│   ├── creo-ffi.lisp       # CFFI bindings
+│   ├── element-tree.lisp   # Joint extraction from Creo
+│   ├── joint.lisp          # URDF joint generation
+│   ├── link.lisp           # Link and inertia handling
+│   ├── config.lisp         # YAML/CSV parsing
 │   ├── urdf-generator.lisp # URDF XML generation
-│   └── main.lisp         # Entry points
-├── tests/
-│   ├── package.lisp      # Test package
-│   └── tests.lisp        # FiveAM tests
-└── examples/
-    └── 2bars/            # Example configuration
+│   ├── sensors.lisp        # Sensor configuration
+│   ├── mesh-export.lisp    # Mesh export (STL/STEP)
+│   └── main.lisp           # Entry points
+├── installer/              # Windows installer (C#/.NET 8)
+│   └── Creo2UrdfInstaller/
+│       ├── Program.cs
+│       ├── Creo2UrdfInstaller.csproj
+│       └── app.manifest
+├── config/                 # Creo plugin configuration
+│   ├── protk.dat           # Plugin registration
+│   ├── protk.dat.in        # Template
+│   ├── ribbon/cl-creo2urdf.rbn  # Ribbon UI
+│   ├── text/usascii/       # Message files
+│   ├── example-config.yaml # Example YAML config
+│   ├── example-joints.csv  # Example joint params
+│   ├── 2bars.yaml          # Simple robot example
+│   └── 2bars.csv
+├── examples/               # Example scripts
+│   ├── export-script.lisp
+│   └── run-export.bat
+├── tests/                  # FiveAM test suite
+│   ├── package.lisp
+│   └── tests.lisp
+├── install.bat             # Quick install script
+├── cl-creo2urdf.asd        # ASDF system definition
+├── package.lisp            # Package definition
+└── README.md               # This file
 ```
 
-## API Reference
+## Building the Lisp Library
 
-### Main Functions
+```lisp
+;; Using Quicklisp
+(pushnew #P"/path/to/cl-creo2urdf/" asdf:*central-registry*)
+(ql:quickload :cl-creo2urdf)
 
-- `run-creo2urdf` - Main export function
-- `export-assembly-to-urdf` - Export assembly to URDF
-- `batch-export` - Batch mode export
-
-### Configuration
-
-- `load-config` - Load YAML and CSV configuration
-- `parse-yaml-file` - Parse YAML file
-- `parse-csv-file` - Parse CSV file
-
-### Transform
-
-- `make-transform` - Create transform
-- `identity-transform` - Create identity transform
-- `transform-multiply` - Multiply transforms
-- `transform-inverse` - Invert transform
-- `transform-point` - Transform point by transform
-- `make-transform-from-rpy` - Create transform from RPY angles
-
-### URDF Generation
-
-- `create-urdf-model` - Create URDF model structure
-- `generate-urdf` - Generate URDF XML string
-- `write-urdf-to-file` - Write URDF to file
+;; Or manually
+(asdf:load-system :cl-creo2urdf)
+```
 
 ## Testing
 
@@ -221,32 +261,53 @@ cl-creo2urdf/
 (cl-creo2urdf/tests:run-all-tests)
 ```
 
-## Limitations
+## Troubleshooting
 
-- **Creo Toolkit dependency**: Requires valid Creo installation and Toolkit license for runtime usage
-- **Joint types**: Currently supports only Revolute, Prismatic, Fixed, and Spherical joints
-- **Ball joints**: Expanded to 3 revolute joints with zero-mass intermediate links (URDF limitation)
-- **Platform**: Windows only (Creo Toolkit availability)
+### "Failed to load Creo Bridge"
+
+1. Ensure `creo_bridge.dll` is in the PATH or same directory as Lisp
+2. Check that Creo is installed and `CREO_INSTALL_PATH` is set
+3. Verify Visual Studio C++ redistributables are installed
+
+### "No active Creo model"
+
+1. The plugin requires Creo to be running
+2. Load an assembly before clicking Export
+3. For batch mode, use the command-line interface
+
+### "Joint type not supported"
+
+Only these constraint types are supported:
+- Pin (Revolute)
+- Slider (Prismatic)
+- Ball (Spherical → 3x Revolute)
+- Fixed/Weld (Fixed)
+
+### Mesh export fails
+
+1. Check that the part has a valid CSYS
+2. Verify write permissions in output directory
+3. Try ASCII format instead of binary
 
 ## License
 
-BSD-3-Clause License
+BSD-3-Clause License - see [LICENSE](LICENSE) file for details.
 
 ## References
 
 - [Creo Toolkit Documentation](https://support.ptc.com/help/creo_toolkit/)
 - [URDF Specification](http://wiki.ros.org/urdf/XML)
-- [iDynTree URDF Export](https://github.com/robotology/idyntree)
-- Original C++ implementation: [mesh-iit/creo2urdf](https://github.com/mesh-iit/creo2urdf)
+- [iDynTree](https://github.com/robotology/idyntree)
+- Original C++ project: [mesh-iit/creo2urdf](https://github.com/mesh-iit/creo2urdf)
 
-## Contributing
+## Related Projects
 
-1. Fork the repository
-2. Create a feature branch
-3. Make your changes
-4. Run tests
-5. Submit a pull request
+- [cl-creo2urdf](https://github.com/cl-creo2urdf/cl-creo2urdf) - This project
+- [URDF.jl](https://github.com/JuliaRobotics/URDF.jl) - Julia URDF parser
+- [robotics-toolbox-python](https://github.com/petercorke/robotics-toolbox-python) - Python robotics toolbox
 
-## Maintainers
+## Getting Help
 
-This is a Common Lisp reimplementation of the original C++ creo2urdf project.
+- **Documentation**: See files in this directory
+- **Issues**: Report at https://github.com/cl-creo2urdf/issues
+- **Discussions**: https://github.com/cl-creo2urdf/discussions

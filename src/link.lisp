@@ -21,10 +21,12 @@
 (defstruct spatial-inertia
   "Spatial inertia of a link."
   (mass 0.0d0 :type double-float)
-  (com #(0.0d0 0.0d0 0.0d0) :type (simple-array double-float (3)))
-  (inertia-tensor #2A((0.0d0 0.0d0 0.0d0)
-                      (0.0d0 0.0d0 0.0d0)
-                      (0.0d0 0.0d0 0.0d0))
+  (com (make-array 3 :element-type 'double-float :initial-contents '(0.0d0 0.0d0 0.0d0))
+       :type (simple-array double-float (3)))
+  (inertia-tensor (make-array '(3 3) :element-type 'double-float
+                              :initial-contents '((0.0d0 0.0d0 0.0d0)
+                                                 (0.0d0 0.0d0 0.0d0)
+                                                 (0.0d0 0.0d0 0.0d0)))
                   :type (simple-array double-float (3 3))))
 
 (defstruct material
@@ -145,7 +147,7 @@
         (izz (aref (spatial-inertia-inertia-tensor inertia) 2 2))
         (ixy (aref (spatial-inertia-inertia-tensor inertia) 0 1))
         (ixz (aref (spatial-inertia-inertia-tensor inertia) 0 2))
-        (iyz (aref (spatial-inertia-inertia-tensor inertia) 1 2))))
+        (iyz (aref (spatial-inertia-inertia-tensor inertia) 1 2)))
 
     ;; Mass check
     (when (< mass 0.0d0)
@@ -170,21 +172,51 @@
     (unless (and (> ixx 0.0d0) (> iyy 0.0d0) (> izz 0.0d0))
       (return-from spatial-inertia-is-consistent? nil))
 
-    t)))
+    t))
 
 ;;; ============================================================================
 ;;; Link creation
 ;;; ============================================================================
 
-(defun create-link-from-info (link-info assigned-inertias assigned-collisions)
-  "Create a URDF link from link info structure."
+(defun create-link-from-info (link-info assigned-inertias assigned-collisions
+                              &key mesh-visual mass-properties)
+  "Create a URDF link from link info structure.
+
+   LINK-INFO: Link information structure from Creo
+   ASSIGNED-INERTIAS: Hash table of assigned inertias by link name
+   ASSIGNED-COLLISIONS: Hash table of assigned collision geometry
+   MESH-VISUAL: Optional visual geometry from mesh export
+   MASS-PROPERTIES: Optional mass properties plist
+
+   Returns a complete URDF link with inertia, visuals, and collisions."
   (let ((link (make-urdf-link)))
     ;; Name
     (setf (urdf-link-name link) (link-info-name link-info))
 
-    ;; Inertia - will be computed from mass properties
-    (setf (urdf-link-inertia link)
-          (make-spatial-inertia))
+    ;; Inertia - compute from mass properties or use assigned values
+    (if mass-properties
+        (let* ((link-name (link-info-name link-info))
+               (csys-h-link (link-info-csys-asm-h-link-frame link-info))
+               (spatial-inertia (make-spatial-inertia-from-creo
+                                 mass-properties csys-h-link link-name assigned-inertias)))
+          ;; Check for assigned mass
+          (let ((assigned-mass (gethash link-name assigned-inertias)))
+            (when assigned-mass
+              (setf spatial-inertia (apply-assigned-mass spatial-inertia assigned-mass))))
+          (setf (urdf-link-inertia link) spatial-inertia))
+      ;; Fallback: use assigned inertia or zero inertia
+      (let* ((link-name (link-info-name link-info))
+             (assigned (gethash link-name assigned-inertias)))
+        (if assigned
+            (setf (urdf-link-inertia link)
+                  (make-spatial-inertia
+                   :mass 1.0d0
+                   :inertia-tensor assigned))
+            (setf (urdf-link-inertia link) (make-spatial-inertia)))))
+
+    ;; Visual geometry - prefer mesh, fallback to primitive if configured
+    (when mesh-visual
+      (push mesh-visual (urdf-link-visuals link)))
 
     ;; Collision geometry if assigned
     (when assigned-collisions
@@ -204,6 +236,97 @@
 ;;; ============================================================================
 ;;; Link output
 ;;; ============================================================================
+
+(defun validate-inertia-consistency (link-name spatial-inertia)
+  "Validate that a spatial inertia is physically consistent.
+   Returns (values success error-message).
+
+   A spatial inertia is physically consistent if:
+   1. Mass is non-negative
+   2. Inertia tensor is symmetric
+   3. Inertia tensor satisfies triangle inequalities
+   4. Products of inertia are physically valid"
+  (let ((mass (spatial-inertia-mass spatial-inertia))
+        (ixx (aref (spatial-inertia-inertia-tensor spatial-inertia) 0 0))
+        (iyy (aref (spatial-inertia-inertia-tensor spatial-inertia) 1 1))
+        (izz (aref (spatial-inertia-inertia-tensor spatial-inertia) 2 2))
+        (ixy (aref (spatial-inertia-inertia-tensor spatial-inertia) 0 1))
+        (ixz (aref (spatial-inertia-inertia-tensor spatial-inertia) 0 2))
+        (iyz (aref (spatial-inertia-inertia-tensor spatial-inertia) 1 2))))
+
+    ;; Mass check
+    (when (< mass 0.0d0)
+      (return-from validate-inertia-consistency
+        (values nil (format nil "Link '~A' has negative mass: ~A" link-name mass))))
+
+    ;; For zero mass, all inertias must be zero
+    (when (< mass +epsilon+)
+      (unless (and (< (abs ixx) +epsilon+)
+                   (< (abs iyy) +epsilon+)
+                   (< (abs izz) +epsilon+))
+        (return-from validate-inertia-consistency
+          (values nil (format nil "Link '~A' has zero mass but non-zero inertia" link-name)))))
+
+    ;; Triangle inequalities
+    (unless (and (<= ixx (+ iyy izz))
+                 (<= iyy (+ ixx izz))
+                 (<= izz (+ ixx iyy)))
+      (return-from validate-inertia-consistency
+        (values nil (format nil "Link '~A' inertia tensor violates triangle inequalities" link-name))))
+
+    ;; Positive definiteness (diagonal elements must be positive for non-zero mass)
+    (when (> mass +epsilon+)
+      (unless (and (> ixx 0.0d0) (> iyy 0.0d0) (> izz 0.0d0))
+        (return-from validate-inertia-consistency
+          (values nil (format nil "Link '~A' has non-positive diagonal inertia elements" link-name)))))
+
+    (values t nil))
+
+(defun validate-all-inertias (link-info-map assigned-inertias assigned-masses)
+  "Validate all link inertias in the assembly.
+   Logs warnings for inconsistent inertias.
+
+   This is Improvement #2 from the verification report.
+
+   LINK-INFO-MAP: Hash table mapping link names to link-info structures
+   ASSIGNED-INERTIAS: Hash table mapping link names to inertia arrays
+   ASSIGNED-MASSES: Hash table mapping link names to mass values"
+  (let ((errors nil)
+        (warnings nil))
+
+    (maphash (lambda (link-name link-info)
+               (declare (ignore link-info))
+               ;; Check assigned inertias if provided
+               (let ((assigned (gethash link-name assigned-inertias)))
+                 (when assigned
+                   (let* ((ixx (aref assigned 0))
+                          (iyy (aref assigned 1))
+                          (izz (aref assigned 2))
+                          (mass (or (gethash link-name assigned-masses) 1.0d0)))
+                     ;; Create a temporary spatial-inertia for validation
+                     (let* ((temp-inertia (make-spatial-inertia
+                                           :mass mass
+                                           :inertia-tensor #. #2A((0.0d0 0.0d0 0.0d0)
+                                                                  (0.0d0 0.0d0 0.0d0)
+                                                                  (0.0d0 0.0d0 0.0d0)))))
+                       (setf (aref (spatial-inertia-inertia-tensor temp-inertia) 0 0) ixx)
+                       (setf (aref (spatial-inertia-inertia-tensor temp-inertia) 1 1) iyy)
+                       (setf (aref (spatial-inertia-inertia-tensor temp-inertia) 2 2) izz)
+                       (multiple-value-bind (valid error-msg)
+                           (validate-inertia-consistency link-name temp-inertia)
+                         (unless valid
+                           (push error-msg errors))))))))
+             link-info-map)
+
+    ;; Report errors
+    (when errors
+      (print-to-message-window "===== Inertia Validation Errors =====" :warn)
+      (dolist (err errors)
+        (print-to-message-window err :warn))
+      (print-to-message-window "===== End Validation Errors =====" :warn)
+      (error 'export-error :message "Inertia validation failed" :details errors))
+
+    (print-to-message-window "Inertia validation passed." :info)))
 
 (defun link-to-string (link)
   "Convert a link to a string representation for debugging."

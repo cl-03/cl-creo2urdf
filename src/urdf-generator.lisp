@@ -23,35 +23,48 @@
 ;;; XML generation utilities
 ;;; ============================================================================
 
+;; Note: string-replace is defined in utils.lisp with signature (str old new)
+
 (defun xml-escape (string)
   "Escape special XML characters in a string."
   (when string
-    (-> string
-        (string-replace "&" "&amp;")
-        (string-replace "<" "&lt;")
-        (string-replace ">" "&gt;")
-        (string-replace "\"" "&quot;")
-        (string-replace "'" "&apos;"))))
-
-(defun string-replace (old new str)
-  "Replace all occurrences of OLD with NEW in STR."
-  (with-output-to-string (s)
-    (loop with old-len = (length old)
-          for i = 0 then (if (and (<= i (- (length str) old-len))
-                                  (string= old str :start1 i :end1 (+ i old-len)))
-                             (+ i old-len)
-                             (1+ i))
-          while (< i (length str))
-          do (if (and (<= i (- (length str) old-len))
-                      (string= old str :start1 i :end1 (+ i old-len)))
-                 (write-string new s)
-                 (write-char (char str i) s)))))
+    (let ((result string))
+      (setf result (string-replace result "&" "&amp;"))
+      (setf result (string-replace result "<" "&lt;"))
+      (setf result (string-replace result ">" "&gt;"))
+      (setf result (string-replace result "\"" "&quot;"))
+      (setf result (string-replace result "'" "&apos;"))
+      result)))
 
 (defun format-double (num &optional (precision 8))
-  "Format a double float with specified precision."
-  (if (integerp num)
-      (format nil "~A" num)
-      (format nil "~V,~A" precision num)))
+  "Format a double float with specified precision.
+   Outputs standard floating-point format (e.g., 1.0, 0.0) for URDF compatibility."
+  (cond
+    ((integerp num)
+     (format nil "~A.0" num))
+    ((floatp num)
+     ;; Use F format to avoid d0 notation
+     (let ((str (format nil "~,VF" precision num)))
+       ;; Remove trailing zeros but keep at least one digit after decimal point
+       (if (find #\. str)
+           (let ((trimmed (string-right-trim '(#\0) str)))
+             (cond
+               ;; Ensure we have at least one digit after decimal point
+               ((char= (char trimmed (1- (length trimmed))) #\.)
+                (concatenate 'string trimmed "0"))
+               ;; Handle negative zero cases: -0.0, -0, -
+               ((string= trimmed "-0.") "-0.0")
+               ((string= trimmed "-0") "-0.0")
+               ((string= trimmed "-") "0.0")
+               (t trimmed)))
+           str)))
+    (t
+     ;; Ensure non-negative zero for very small numbers
+     (let ((str (format nil "~,VF" precision num)))
+       (if (or (string= str "0.00000000")
+               (string= str "-0.00000000"))
+           "0.0"
+           str)))))
 
 (defun indent-string (str indent)
   "Add indentation to each line of a string."
@@ -156,7 +169,7 @@
   (with-output-to-string (s)
     (format s "<joint name=\"~A\" type=\"~A\">~%"
             (xml-escape (urdf-joint-name joint))
-            (symbol-name (urdf-joint-type joint)))
+            (string-downcase (symbol-name (urdf-joint-type joint))))
 
     ;; Parent
     (format s "  <parent link=\"~A\"/>~%"
@@ -168,15 +181,14 @@
 
     ;; Origin
     (let ((origin (urdf-joint-origin joint)))
-      (format s "  <origin xyz=\"~A ~A ~A\" rpy=\"~A ~A ~A\"/>~%"
-              (format-double (aref (transform-translation origin) 0) precision)
-              (format-double (aref (transform-translation origin) 1) precision)
-              (format-double (aref (transform-translation origin) 2) precision)
-              (let ((rpy (rotation-to-rpy (transform-rotation origin))))
-                (format nil "~A ~A ~A"
-                        (format-double (aref rpy 0) precision)
-                        (format-double (aref rpy 1) precision)
-                        (format-double (aref rpy 2) precision)))))
+      (let ((rpy (rotation-to-rpy (transform-rotation origin))))
+        (format s "  <origin xyz=\"~A ~A ~A\" rpy=\"~A ~A ~A\"/>~%"
+                (format-double (aref (transform-translation origin) 0) precision)
+                (format-double (aref (transform-translation origin) 1) precision)
+                (format-double (aref (transform-translation origin) 2) precision)
+                (format-double (aref rpy 0) precision)
+                (format-double (aref rpy 1) precision)
+                (format-double (aref rpy 2) precision))))
 
     ;; Axis (for revolute, prismatic, continuous)
     (when (member (urdf-joint-type joint) '(:revolute :prismatic :continuous))
@@ -211,15 +223,14 @@
 
     ;; Origin
     (let ((origin (visual-geometry-origin visual)))
-      (format s "    <origin xyz=\"~A ~A ~A\" rpy=\"~A ~A ~A\"/>~%"
-              (format-double (aref (transform-translation origin) 0) precision)
-              (format-double (aref (transform-translation origin) 1) precision)
-              (format-double (aref (transform-translation origin) 2) precision)
-              (let ((rpy (rotation-to-rpy (transform-rotation origin))))
-                (format nil "~A ~A ~A"
-                        (format-double (aref rpy 0) precision)
-                        (format-double (aref rpy 1) precision)
-                        (format-double (aref rpy 2) precision)))))
+      (let ((rpy (rotation-to-rpy (transform-rotation origin))))
+        (format s "    <origin xyz=\"~A ~A ~A\" rpy=\"~A ~A ~A\"/>~%"
+                (format-double (aref (transform-translation origin) 0) precision)
+                (format-double (aref (transform-translation origin) 1) precision)
+                (format-double (aref (transform-translation origin) 2) precision)
+                (format-double (aref rpy 0) precision)
+                (format-double (aref rpy 1) precision)
+                (format-double (aref rpy 2) precision))))
 
     ;; Geometry
     (cond
@@ -241,15 +252,14 @@
 
     ;; Origin
     (let ((origin (collision-geometry-origin collision)))
-      (format s "    <origin xyz=\"~A ~A ~A\" rpy=\"~A ~A ~A\"/>~%"
-              (format-double (aref (transform-translation origin) 0) precision)
-              (format-double (aref (transform-translation origin) 1) precision)
-              (format-double (aref (transform-translation origin) 2) precision)
-              (let ((rpy (rotation-to-rpy (transform-rotation origin))))
-                (format nil "~A ~A ~A"
-                        (format-double (aref rpy 0) precision)
-                        (format-double (aref rpy 1) precision)
-                        (format-double (aref rpy 2) precision)))))
+      (let ((rpy (rotation-to-rpy (transform-rotation origin))))
+        (format s "    <origin xyz=\"~A ~A ~A\" rpy=\"~A ~A ~A\"/>~%"
+                (format-double (aref (transform-translation origin) 0) precision)
+                (format-double (aref (transform-translation origin) 1) precision)
+                (format-double (aref (transform-translation origin) 2) precision)
+                (format-double (aref rpy 0) precision)
+                (format-double (aref rpy 1) precision)
+                (format-double (aref rpy 2) precision))))
 
     ;; Geometry
     (when (collision-geometry-primitive collision)
